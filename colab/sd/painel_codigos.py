@@ -10,6 +10,8 @@ verificar) e Hamming(7,4) (codificar ou corrigir). Termos da aula 04: BCD (cada 
 """
 from __future__ import annotations
 
+import re
+
 from .painel import (Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_codigo, como_fazer_o_meu, tabela_html,
                      _lista, _pl)
 from .cenario import ErroAluno
@@ -21,16 +23,18 @@ TEMA = "Códigos: o mesmo número ou texto escrito como bits combinados entre qu
 COTIDIANO = "placar do estádio, régua lida entre dois traços, código Morse, dígito verificador do boleto, painel do elevador"
 CHAVES = ["enunciado", "tente", "digito_<k>", "digitos", "comparar", "somar3", "autocomplemento", "copiar", "xor",
           "volta", "contagem", "tabela", "utf8", "contar", "escolher_p", "enviar", "um_erro", "dois_erros", "recebido",
-          "posicoes", "p1", "p2", "p4", "ruido", "sindrome", "corrigir", "final"]
+          "grupos", "grupo_<k>", "posicoes", "p1", "p2", "p4", "ruido", "sindrome", "corrigir", "final"]
 SECAO_CHAVE = {2: "digito_1", 3: "somar3", 4: "xor", 5: "tabela", 6: "escolher_p", 7: "sindrome"}
-CODIGOS = {"bcd": "BCD 8421", "excesso3": "Excesso-3", "gray": "binário → Gray", "gray_volta": "Gray → binário",
+CODIGOS = {"bcd": "BCD 8421", "bcd_ler": "BCD → decimal (ler)", "bcd_soma": "soma em BCD (com a correção de seis)",
+           "excesso3": "Excesso-3", "gray": "binário → Gray", "gray_volta": "Gray → binário",
            "ascii": "ASCII / UTF-8", "paridade_par": "paridade par (gerar)", "paridade_impar": "paridade ímpar (gerar)",
            "verificar_par": "paridade par (verificar a palavra recebida)",
            "verificar_impar": "paridade ímpar (verificar a palavra recebida)", "hamming74": "Hamming(7,4): codificar",
            "hamming_corrigir": "Hamming(7,4): corrigir a palavra recebida"}
 CAMPOS_MEU = [
     ("valor", "o número (359), os bits (1011) ou o texto (UFPR), conforme o código; na verificação e na correção, a "
-              "palavra que CHEGOU (com o bit que você trocou)"),
+              "palavra que CHEGOU (com o bit que você trocou); para ler BCD, os bits (0111 0100 1000); para somar em "
+              "BCD, a conta em decimal (58 + 27)"),
     ("codigo", "um de: " + ", ".join(CODIGOS)),
 ]
 TETO = 4
@@ -90,6 +94,90 @@ def _bcd(P, v, lista):
     P.aposta(f"quantos bits tem {t} em BCD?", [str(4 * len(t) - 4), str(4 * len(t)), str(4 * len(t) + 4)],
              certo=str(4 * len(t)), revela_em=P.indice("final"))
     return {"codigo": "bcd", "valor": t, "resultado": bcd}
+
+
+def _bcd_ler(P, v, lista):
+    """BCD → decimal: grupos de 4 a partir da direita; 1010 a 1111 não existem em BCD (marcados, sem erro)."""
+    from .codigos import BCD_INVALIDOS
+    b = "".join(c for c in str(v) if c in "01")
+    if not b or set(str(v).replace(" ", "")) - {"0", "1"}:
+        raise ErroAluno("Para ler BCD, escreva só bits, em grupos de 4 (ex.: 0111 0100 1000).")
+    b = b.rjust(-(-len(b) // 4) * 4, "0")
+    gs = [b[i:i + 4] for i in range(0, len(b), 4)]
+    ruins = [k for k, g in enumerate(gs) if g in BCD_INVALIDOS]
+    lin = [[g, *g, "não existe" if g in BCD_INVALIDOS else str(int(g, 2))] for g in gs]
+    cab = ["grupo", "8", "4", "2", "1", "dígito"]
+    P.passo("Separar em grupos de 4", _g([list(g) for g in gs], ["8", "4", "2", "1"], f"{' '.join(gs)}: um grupo por dígito"),
+            chave="grupos", secao="2",
+            feito=f"Separamos {_pl(len(gs), 'um grupo', f'{len(gs)} grupos')} de 4 bits, a partir da direita: "
+                  f"{' '.join(gs)}.",
+            porque="No **BCD**, cada grupo de 4 bits é um dígito decimal sozinho, com pesos 8, 4, 2 e 1.",
+            repare="Se faltar bit no grupo da esquerda, completa-se com zeros.")
+    _tente(P, lista, "a leitura do BCD")
+    P.passo("Ler cada grupo", _g(lin, cab, "cada grupo vira um dígito",
+                                 erro=[(k, 5) for k in ruins] if ruins else (), destaque_linhas=set()),
+            chave="digito_1", secao="2",
+            feito="Cada grupo lido com os pesos 8, 4, 2, 1: " + ", ".join(
+                f"{g} → {'não existe' if g in BCD_INVALIDOS else int(g, 2)}" for g in gs) + ".",
+            porque="Um grupo vale de 0000 (0) a 1001 (9); 1010 a 1111 **não existem** em BCD.",
+            repare=(f"{_pl(len(ruins), 'O grupo marcado não é', 'Os grupos marcados não são')} BCD válido: a palavra "
+                    f"não é um BCD." if ruins else "Todos os grupos vão de 0000 a 1001: a palavra é um BCD válido."))
+    if ruins:
+        P.passo("Não é BCD", None, chave="final", secao="2", resultado=f"{' '.join(gs)}: não é BCD válido",
+                feito=f"{_lista([gs[k] for k in ruins])} passa{'m' if len(ruins) > 1 else ''} de 1001: "
+                      f"esta palavra não é um BCD.",
+                porque="Em BCD só existem os dez grupos de 0 a 9; os outros seis nunca aparecem.",
+                repare="Lida como binário puro, a mesma palavra valeria " + str(int(b, 2)) + ".")
+        return {"codigo": "bcd_ler", "valor": " ".join(gs), "resultado": "NAO", "valido": False}
+    dec = "".join(str(int(g, 2)) for g in gs).lstrip("0") or "0"
+    P.passo("O número em decimal", None, chave="final", secao="2", resultado=f"{' '.join(gs)} em BCD = {dec}",
+            feito=f"Juntando os dígitos: **{dec}**.",
+            porque="Cada grupo é um dígito, na mesma ordem: o da esquerda é o mais significativo.",
+            repare=f"Lida como binário puro, a mesma palavra valeria {int(b, 2)}: BCD não é o binário do número.")
+    P.aposta(f"{' '.join(gs)} é um BCD válido?", ["sim", "não"], certo="sim", revela_em=P.indice("digito_1"))
+    return {"codigo": "bcd_ler", "valor": " ".join(gs), "resultado": dec, "valido": True}
+
+
+def _bcd_soma(P, v, lista):
+    """Soma em BCD com a correção de seis (aula 04, «A soma pede correção»)."""
+    from .codigos import somar_bcd
+    m = re.match(r"^\s*(\d+)\s*\+\s*(\d+)\s*$", str(v))
+    if not m:
+        raise ErroAluno("Para somar em BCD, escreva a conta em decimal: 58 + 27.")
+    a, b = m.group(1), m.group(2)
+    r = somar_bcd(a, b)
+    n = len(r.tabela)
+    A, B = a.rjust(n, "0"), b.rjust(n, "0")
+    P.passo("Os dois números em BCD", _g([[d, *format(int(d), "04b")] for d in A] + [[d, *format(int(d), "04b")]
+                                                                                   for d in B],
+                                         ["dígito", "8", "4", "2", "1"], f"{a} e {b} em BCD"),
+            chave="digitos", secao="2",
+            feito=f"{a} = {' '.join(format(int(d), '04b') for d in A)} e {b} = {' '.join(format(int(d), '04b') for d in B)}.",
+            porque="Em **BCD** cada dígito decimal tem o seu grupo de 4 bits; a soma também é feita grupo a grupo.",
+            repare="Os grupos somam-se da direita para a esquerda, como os dígitos na conta armada.")
+    _tente(P, lista, "a soma em BCD")
+    cab = ["A", "B", "vai-um", "soma", "corrige?", "BCD", "vai-um"]
+    lin = [[x[0], x[1], str(x[2]), x[3], "+ 0110" if x[4] else "não", x[5], str(x[6])] for x in r.tabela]
+    for k, (da, db, vai, soma, cor, bcd, sai) in enumerate(r.tabela[:TETO], 1):
+        pos = ["unidades", "dezenas", "centenas", "milhares"][k - 1]
+        P.passo(f"Grupo das {pos}", _g(lin, cab, "a soma, um grupo por linha (da direita)", destaque_linhas={k - 1}),
+                chave=f"grupo_{k}", secao="2",
+                feito=f"{da} + {db}" + (f" + {vai} (vai-um)" if vai else "") + f" = {int(soma, 2)} = {soma}. "
+                      + (f"Passou de 9: somamos 0110 e fica **{bcd}**, com vai-um 1." if cor else
+                         f"Não passou de 9: o grupo fica **{bcd}**."),
+                porque=("Os grupos 1010 a 1111 **não existem** em BCD; somar 6 (0110) pula esses seis códigos e "
+                        "manda o vai-um para o grupo seguinte." if cor else
+                        "Até 9 o resultado já é um dígito BCD válido."),
+                repare="Este grupo pediu a correção de seis." if cor else "Sem correção neste grupo.")
+    s = int(a) + int(b)
+    P.passo("O resultado em BCD", None, chave="final", secao="2", resultado=f"{a} + {b} = {r.resultado} = {s}",
+            feito=f"{a} + {b} em BCD = **{r.resultado}**, que é {s}.",
+            porque="Por que seis: em 4 bits há 16 combinações e o BCD usa só 10; a correção pula as 6 que sobram.",
+            repare=f"Sem a correção, a soma binária de {a} + {b} daria grupos que não são BCD.")
+    corr = sum(1 for x in r.tabela if x[4])
+    P.aposta("quantos grupos pedem a correção de seis?", [str(k) for k in range(0, n + 1)], certo=str(corr),
+             revela_em=P.indice("grupo_1"))
+    return {"codigo": "bcd_soma", "valor": f"{a} + {b}", "resultado": r.resultado.replace(" ", "")}
 
 
 def _excesso3(P, v, lista):
@@ -337,9 +425,15 @@ def painel_codigos(valor, codigo, codigo_item="", titulo="", origem="", contexto
     cod = str(codigo or "").strip().lower().replace("-", "_").replace(" ", "")
     if cod not in CODIGOS:
         raise ErroAluno(f"Não conheço o código '{codigo}'. Use um de: {', '.join(CODIGOS)}.")
+    if cod == "bcd" and "+" in str(valor):
+        cod = "bcd_soma"
     P = Painel(codigo_item, titulo, origem, contexto, f"valor {valor}; código: {CODIGOS[cod]}.")
     if cod == "bcd":
         R = _bcd(P, valor, lista)
+    elif cod == "bcd_ler":
+        R = _bcd_ler(P, valor, lista)
+    elif cod == "bcd_soma":
+        R = _bcd_soma(P, valor, lista)
     elif cod == "excesso3":
         R = _excesso3(P, valor, lista)
     elif cod in ("gray", "gray_volta"):
@@ -409,7 +503,8 @@ def conferir_codigos(atual, resposta):
     qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
     r = str(resposta or "").strip().upper().replace(" ", "")
     if not r:
-        ex = {"bcd": "0011 0101 1001", "excesso3": "0101 1010", "gray": "1011", "gray_volta": "1101",
+        ex = {"bcd": "0011 0101 1001", "bcd_ler": "748 (ou «não», se a palavra não for BCD)",
+              "bcd_soma": "1000 0101", "excesso3": "0101 1010", "gray": "1011", "gray_volta": "1101",
               "ascii": "41 6E 61 (em hexadecimal)", "hamming74": "0110011", "hamming_corrigir": "1011"}.get(
             R["codigo"], "o bit P (0 ou 1) ou a palavra enviada")
         caixa(f"Faça a codificação do item {qual} no papel, digite no campo minha_resposta (por exemplo: {ex}) e "
@@ -417,6 +512,12 @@ def conferir_codigos(atual, resposta):
         return None
     caixa(f"Conferindo a sua resposta para {qual}.", "info")
     g = str(R["resultado"]).upper()
+    if R["codigo"] == "bcd_ler":
+        if not R["valido"]:
+            ok = r in ("NAO", "NÃO", "INVALIDO", "INVÁLIDO", "NAOEBCD", "NÃOÉBCD")
+            return veredito(ok, "Esta palavra não é BCD: tem grupo de 1010 a 1111." if ok else
+                            f"Não: {R['valor']} tem grupo acima de 1001, então não é BCD (responda «não»).")
+        return conferir_bits(r.lstrip("0") or "0", g, "o número em decimal")
     if R["codigo"].startswith("paridade") and len(r) == 1 and not R.get("texto"):
         return veredito(r == g[0], f"O bit de paridade é {g[0]}." + ("" if r == g[0] else " Conte os 1 da palavra e "
                                                                        "complete para a paridade combinada."))

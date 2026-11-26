@@ -16,7 +16,7 @@ import html as _h
 from .painel import (passo_enunciado, Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_codigo, como_fazer_o_meu,
                      exemplo_meu_expressao, tabela_html, _pl)
 
-__all__ = ["resolver_expressoes", "meu_expressoes", "conferir_expressoes", "painel_expressoes",
+__all__ = ["resolver_expressoes", "meu_expressoes", "conferir_expressoes", "painel_expressoes", "ler_ondas",
            "circuito_para_expressao", "CHAVES", "SECAO_CHAVE", "CAMPOS_MEU", "TEMA", "COTIDIANO"]
 
 TEMA = "Expressões lógicas: a mesma função escrita como expressão, tabela-verdade, circuito e diagrama de tempo"
@@ -28,6 +28,8 @@ CAMPOS_MEU = [
     ("expressao", "uma letra por variável: A' (A barra, o contrário de A), AB ou A·B (E), A+B (OU), A^B "
                   "(OU-exclusivo) e parênteses; ex.: AP + V"),
     ("nome_da_saida", "o nome da saída (vazio = F; nunca o nome de uma entrada)"),
+    ("formas_de_onda", "opcional: as ondas das entradas, um 0 ou 1 por intervalo (ex.: A = 00110110; B = 01011100); "
+                       "vazio = o diagrama passa por todas as combinações"),
 ]
 
 
@@ -165,13 +167,38 @@ def resolver_expressoes(exemplos, item, ia=True, passos=("notacao", "tabela", "c
                           ex.get("contexto", ""), lista=eh_lista(ex), comparar_com=ex["dados"].get("comparar_com"),
                           passos=passos, entradas=ex["dados"].get("entradas"), enunciado=ex.get("enunciado", ""))
     P.enunciado, P.objetivo = ex.get("enunciado", ""), ex.get("objetivo") or objetivo_padrao(formatar(E), s)
-    P.meu_campos = [("expressao", texto), ("nome_da_saida", s)]
+    P.meu_campos = [("expressao", texto), ("nome_da_saida", s)] + (
+        [("formas_de_onda", "; ".join(f"{k} = {v}" for k, v in ex["dados"]["entradas"].items()))]
+        if ex["dados"].get("entradas") else [])
     abrir(P, ex, SECAO_CHAVE, ia, TEMA, COTIDIANO)
     return {"E": E, "saida": s, "exemplo": ex, "painel": P}
 
 
+def ler_ondas(texto, vs):
+    """"A = 00110110; B = 01011100" (ou uma por linha, ou separadas por vírgula) -> {"A": "00110110", ...}.
+    Vazio -> {} (o diagrama passa por todas as combinações)."""
+    import re
+    from .cenario import ErroAluno
+    t = str(texto or "").strip()
+    if not t:
+        return {}
+    ondas = {}
+    for nome, bits in re.findall(r"([A-Za-z]\w*)\s*[=:]\s*([01][01\s]*)", t):
+        ondas[nome] = re.sub(r"\s", "", bits)
+    if not ondas:
+        raise ErroAluno("Não entendi as formas de onda. Escreva assim: A = 00110110; B = 01011100 (um 0 ou 1 por "
+                        "intervalo de tempo).")
+    falta = [v for v in vs if v not in ondas]
+    if falta:
+        raise ErroAluno(f"Falta a forma de onda de {', '.join(falta)}. Escreva uma para cada entrada da expressão: "
+                        + "; ".join(f"{v} = 0101" for v in vs) + ".")
+    return ondas
+
+
 def meu_expressoes(expressao="", nome_da_saida="", ia=True, exemplos=None,
-                   passos=("notacao", "tabela", "circuito", "tempo")):
+                   passos=("notacao", "tabela", "circuito", "tempo"), ondas=""):
+    """A célula ✏️. ondas (opcional): as formas de onda das entradas ("A = 0011; B = 0101"); sem elas, o diagrama de
+    tempo passa por todas as combinações."""
     from .cenario import validar_expressao, saida_do_exemplo
     from .expr import variaveis, formatar
     if not str(expressao or "").strip():
@@ -180,27 +207,35 @@ def meu_expressoes(expressao="", nome_da_saida="", ia=True, exemplos=None,
         return None
     E = validar_expressao(expressao)
     s = saida_do_exemplo(variaveis(E), str(nome_da_saida or "")[:3])
-    P = painel_expressoes(E, expressao, s, "✏️", "Seu problema", "a expressão que você digitou", passos=passos)
+    ent = ler_ondas(ondas, variaveis(E))
+    P = painel_expressoes(E, expressao, s, "✏️", "Seu problema", "a expressão que você digitou", passos=passos,
+                          entradas=ent)
     P.objetivo = objetivo_padrao(formatar(E), s)
-    apresentar(P, 1, ia, TEMA, COTIDIANO)
+    apresentar(P, P.indice("tempo") if ent else 1, ia, TEMA, COTIDIANO)
     return {"E": E, "saida": s, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}
 
 
-def conferir_expressoes(atual, coluna):
+def conferir_expressoes(atual, resposta):
+    """Aceita a coluna de saída da tabela ("01110111") OU uma expressão ("(A+B)'C + AB'"): compara pela tabela."""
+    import re
     from .cenario import caixa
-    from .tabela import conferir_coluna
+    from .tabela import conferir_coluna, conferir
     if not atual or "E" not in atual:
         caixa("Primeiro escolha um item na caixa da célula «Resolução passo a passo» (ou resolva o seu problema na "
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
-    if not str(coluna or "").strip():
+    t = str(resposta or "").strip()
+    if not t:
         from .expr import variaveis
         n = 2 ** len(variaveis(atual["E"]))
-        caixa(f"Monte no papel a coluna de saída da tabela-verdade, de cima para baixo ({n} algarismos 0 ou 1, por "
-              f"exemplo 01110111), digite no campo minha_coluna e aperte ▶. O programa marca com ► as linhas erradas "
-              f"e faz a conta de cada uma.", "info", "Como usar:")
+        caixa(f"Digite no campo minha_resposta a coluna de saída da tabela-verdade, de cima para baixo ({n} "
+              f"algarismos 0 ou 1, por exemplo 01110111), ou uma expressão (por exemplo A'B + C), e aperte ▶. O "
+              f"programa compara pela tabela-verdade, marca com ► as linhas erradas e faz a conta de cada uma.",
+              "info", "Como usar:")
         return None
-    return conferir_coluna(coluna, atual["E"])
+    if re.fullmatch(r"[01\s,]+", t):
+        return conferir_coluna(t, atual["E"])
+    return conferir(t, atual["E"])
 
 
 def circuito_para_expressao(ligacoes, saida="Y", ia=False):

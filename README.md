@@ -5,7 +5,8 @@ direto no navegador, sem instalar nada: basta uma conta Google.
 
 ## Como usar
 
-1. Clique no nome do notebook (ou no link do quadro "No Colab" do slide). O primeiro item da aula já aparece resolvido.
+1. Clique no nome do notebook (ou no link do quadro "No Colab" do slide). Ao abrir, aparece o índice com todos os
+   itens do notebook, agrupados por aula e por lista, com os mesmos códigos do slide.
 2. Aperte ▶ uma vez na célula **Resolução passo a passo** (se o Colab avisar que o notebook não é do Google, escolha
    "Executar assim mesmo"). Na primeira vez aparece uma ampulheta enquanto as ferramentas são preparadas.
 3. Escolha nas duas listas a **aula** (ou a lista de exercícios) e o **item**, pelo mesmo código do slide: `10.3` é o

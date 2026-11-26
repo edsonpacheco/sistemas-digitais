@@ -24,7 +24,7 @@ __all__ = ["resolver_cont_sinc", "meu_cont_sinc", "conferir_cont_sinc", "painel_
 TEMA = "Projeto de contador síncrono: da sequência que eu quero até as portas de cada flip-flop"
 COTIDIANO = "a banda e o maestro, o placar que vira, o dado eletrônico, o manual de montagem, o semáforo"
 CHAVES = ["sequencia", "tente", "transicao", "excitacao", "mapa:<entrada>", "equacoes", "circuito", "simulacao",
-          "nao_usados", "comparar_ff", "controle", "equacoes_dadas", "final"]
+          "nao_usados", "comecar", "comparar_ff", "controle", "equacoes_dadas", "final"]
 SECAO_CHAVE = {2: "sequencia", 3: "transicao", 4: "excitacao", 5: "mapa", 6: "equacoes", 7: "simulacao",
                8: "nao_usados", 9: "comparar_ff", 10: "controle"}
 CAMPOS_MEU = [
@@ -33,6 +33,7 @@ CAMPOS_MEU = [
     ("nao_usados", "o que fazer com os estados fora da sequência: tanto faz (X) ou voltar ao início"),
     ("destinos", "opcional: para onde vai cada estado não usado, escolhido por você (1→3, 3→1); os outros seguem a "
                  "opção de nao_usados"),
+    ("comecar_em", "o estado em que o contador liga, em decimal (5) ou em binário (101); vazio = o 1º da sequência"),
 ]
 
 
@@ -68,7 +69,7 @@ def _tente(P, lista):
 
 
 def painel_cont_sinc(seq, ff="JK", nao_usados="irrelevante", codigo="", titulo="", origem="", contexto="",
-                     lista=False, comparar=False, controle=None, bits=None):
+                     lista=False, comparar=False, controle=None, bits=None, comecar_em=None):
     from .sequencial import (projetar_contador, desenhar_contador, diagrama_causa, EXCITACAO, ENTRADAS_FF,
                              projetar_contador_controle, nome_ff, renomear_expr)
     from .numeros import desenhar_grade
@@ -174,6 +175,8 @@ def painel_cont_sinc(seq, ff="JK", nao_usados="irrelevante", codigo="", titulo="
             repare=("Isso é o **travamento**: mande esses estados para o início (ou escolha os destinos na célula ✏️)."
                     if trava else "O contador é **auto-inicializável**." if livres else "Com todos os estados usados, "
                                                                                     "não há o que conferir aqui."))
+    if comecar_em is not None and comecar_em != seq[0]:
+        _ligar_em(P, Pj, int(comecar_em), seq, n, ff)
     if comparar:
         lin = []
         for f2 in ("JK", "D", "T"):
@@ -263,6 +266,28 @@ def painel_equacoes(eqs, ff, inicial="0", codigo="", titulo="", origem="", conte
     return P, {"seq": est, "ff": ff, "n": n, "nomes": nomes, "equacoes": internos}
 
 
+def _ligar_em(P, Pj, k, seq, n, ff):
+    """Etapa 7 a partir de um estado escolhido: o contador liga em k e anda pelas equações projetadas."""
+    from .sequencial import simular_contador, diagrama_causa, _ondas_por_pulso
+    if not 0 <= k < 2 ** n:
+        raise ErroAluno(f"Com {n} flip-flops os estados vão de 0 a {2 ** n - 1}; {k} não existe.")
+    est = simular_contador({a: str(b) for a, b in Pj.resultado.items()}, ff, n, k, len(seq) + 2 ** n)
+    entra = next((i for i, e in enumerate(est) if e in seq), None)
+    mostra = est[:(entra + len(seq) + 1) if entra is not None else 2 ** n + 1]
+    vq = Pj.extra["nomes_estado"]
+    sinais, marcas = _ondas_por_pulso([[int(b) for b in format(e, f"0{n}b")] for e in mostra], vq)
+    ax = diagrama_causa(sinais, marcas, vq, f"o contador liga em {k} ({k:0{n}b})")
+    caminho = " → ".join(map(str, mostra))
+    P.passo(f"Ligando em {k}", ax.figure, chave="comecar", secao="8",
+            feito=(f"Ligado em {k}, o contador segue as equações: {caminho}." +
+                   ("" if entra is None else " Já começa dentro da contagem." if entra == 0 else
+                    f" Entra na sequência depois de {_pl(entra, 'uma borda', f'{entra} bordas')}.")),
+            porque="Ao ligar, os flip-flops podem acordar em qualquer estado; quem decide para onde ele vai são as "
+                   "equações, inclusive nas linhas que eram X.",
+            repare=("Ele nunca chega à sequência: é o **travamento**." if entra is None else
+                    "Depois de entrar, repete a sequência pedida."))
+
+
 def _tabela_secao(P):
     out = {}
     for n, base in SECAO_CHAVE.items():
@@ -280,9 +305,11 @@ def objetivo_padrao(R):
 
 
 def _campos(R):
+    nu = R.get("nao_usados")
+    dest = ", ".join(f"{a}→{b}" for a, b in nu.items()) if isinstance(nu, dict) else ""
     return [("sequencia", ", ".join(map(str, R["seq"]))), ("flip_flop", R["ff"]),
-            ("nao_usados", "voltar ao início" if R.get("nao_usados") == "inicio" else "tanto faz (X)"),
-            ("destinos", "")]
+            ("nao_usados", "voltar ao início" if nu == "inicio" else "tanto faz (X)"),
+            ("destinos", dest), ("comecar_em", "")]
 
 
 def resolver_cont_sinc(exemplos, item, ia=True):
@@ -318,7 +345,8 @@ def _ler_destinos(texto):
     return out
 
 
-def meu_cont_sinc(sequencia="", flip_flop="JK", nao_usados="tanto faz (X)", destinos="", ia=True, exemplos=None):
+def meu_cont_sinc(sequencia="", flip_flop="JK", nao_usados="tanto faz (X)", destinos="", comecar_em="", ia=True,
+                  exemplos=None):
     if not str(sequencia or "").strip():
         como_fazer_o_meu(CAMPOS_MEU, {"sequencia": "0, 1, 3, 7, 6, 4", "flip_flop": "JK",
                                       "nao_usados": "tanto faz (X)", "destinos": ""},
@@ -334,7 +362,15 @@ def meu_cont_sinc(sequencia="", flip_flop="JK", nao_usados="tanto faz (X)", dest
         nu = {**{s: seq[0] for s in range(2 ** n) if s not in seq}, **dest}
     como = (f"Li a sequência {sequencia} com flip-flops {flip_flop}"
             + (f"; destinos escolhidos: {', '.join(f'{a}→{b}' for a, b in dest.items())}." if dest else "."))
-    P, R = painel_cont_sinc(sequencia, flip_flop, nu, "✏️", "Seu problema", "os dados que você digitou", como)
+    ce = str(comecar_em or "").strip()
+    if ce:
+        try:
+            ce = int(ce, 2) if len(ce) > 1 and set(ce) <= {"0", "1"} else int(ce)
+        except ValueError:
+            raise ErroAluno("Em comecar_em, escreva o estado em decimal (5) ou em binário (101).") from None
+        como += f" O contador liga em {ce}."
+    P, R = painel_cont_sinc(sequencia, flip_flop, nu, "✏️", "Seu problema", "os dados que você digitou", como,
+                            comecar_em=ce if ce != "" else None)
     P.objetivo = objetivo_padrao(R)
     apresentar(P, 1, ia, TEMA, COTIDIANO)
     return {"R": R, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}

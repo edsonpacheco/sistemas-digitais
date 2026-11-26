@@ -15,6 +15,7 @@ Funções públicas:
     minimo_pos(variaveis, mintermos, irrelevantes=()) -> Expr      produto de somas mínimo (agrupa os zeros)
     custo(cubos) -> (termos, literais)
     cobertura_minima(primos, mintermos) -> list[cubo]   menor custo (termos, depois literais), exata
+    coberturas_minimas(primos, mintermos, obrigatorios=(), limite=6) -> list[list[cubo]]   todas as de custo mínimo
 Critério de "mínimo" (o mesmo do kmap): primeiro o menor número de termos, depois o menor número de literais.
 """
 from __future__ import annotations
@@ -23,7 +24,7 @@ from itertools import combinations
 
 from .expr import termo, termo_soma, Or, And, Const, _lista_vars, formatar, nome_saida
 
-__all__ = ["quine_mccluskey", "minimo_sop", "minimo_pos", "custo", "cobertura_minima", "cubo_cobre",
+__all__ = ["quine_mccluskey", "minimo_sop", "minimo_pos", "custo", "cobertura_minima", "coberturas_minimas", "cubo_cobre",
            "ResultadoQM"]
 
 
@@ -105,6 +106,28 @@ def cobertura_minima(primos, mintermos, obrigatorios=()):
             return _forca_bruta(cand, falta, obrig)
     melhor = min(produtos, key=lambda p: (custo(list(p)), sorted(_ordem(c) for c in p)))
     return sorted(obrig + list(melhor), key=_ordem)
+
+
+def coberturas_minimas(primos, mintermos, obrigatorios=(), limite=6):
+    """TODAS as coberturas de custo mínimo (menos termos; no empate, menos literais), até `limite` delas.
+    Cada uma é a lista de cubos (os obrigatórios, isto é, os essenciais, mais a escolha). A 1ª é a de
+    cobertura_minima (a que o resto do programa mostra)."""
+    obrig = list(obrigatorios)
+    primeira = cobertura_minima(primos, mintermos, obrig)
+    alvo = custo(primeira)
+    falta = [m for m in mintermos if not any(cubo_cobre(c, m) for c in obrig)]
+    cand = [c for c in primos if c not in obrig and any(cubo_cobre(c, m) for m in falta)]
+    k = alvo[0] - len(obrig)
+    todas = [sorted(primeira, key=_ordem)]
+    if falta and k > 0:
+        for comb in combinations(sorted(cand, key=_ordem), k):
+            if all(any(cubo_cobre(c, m) for c in comb) for m in falta):
+                sol = sorted(obrig + list(comb), key=_ordem)
+                if custo(sol) == alvo and sol not in todas:
+                    todas.append(sol)
+                    if len(todas) >= limite:
+                        break
+    return todas
 
 
 def _forca_bruta(cand, falta, obrig):

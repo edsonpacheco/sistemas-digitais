@@ -47,7 +47,7 @@ import re
 
 __all__ = ["Painel", "apresentar", "narrar", "pedido_ia", "escolher", "ler_funcao", "eh_lista", "rotulo_sem_codigo",
            "passo_inicial", "abrir", "guarda", "MEU_OPCAO", "eh_meu", "como_fazer_o_meu", "exemplo_meu_funcao",
-           "exemplo_meu_expressao", "tabela_html", "etiqueta", "passo_enunciado", "seletor", "AJUDA_SELETOR", "LINHA_SALVA", "MEU_GRUPO",
+           "exemplo_meu_expressao", "tabela_html", "etiqueta", "passo_enunciado", "html_indice", "seletor", "AJUDA_SELETOR", "LINHA_SALVA", "MEU_GRUPO",
            "html_ampulheta", "ampulheta",
            "grupo_padrao", "CORES_GRUPO", "LARANJA_FIG", "AZUL", "LARANJA", "VERDE", "LILAS",
            "TETO_IA", "AVISO_IA", "COTIDIANO_PADRAO"]
@@ -985,7 +985,18 @@ def seletor(exemplos, item, resolver, ia=True, _widgets=None, _display=None):
     aviso = W.HTML("")
     ajuda = W.HTML(f"<div style=\"font-size:13px;color:#4a5564;max-width:640px\">{AJUDA_SELETOR}</div>")
     linha_cod = W.HBox([cod, aviso], layout=W.Layout(flex_flow="row wrap", align_items="center"))
-    display(W.VBox(([gx] if dois_niveis else []) + [cx, linha_cod, ajuda]))
+    try:   # botão discreto: mostra/esconde o índice de todos os itens
+        ver = W.ToggleButton(value=False, description="Ver todos os itens", tooltip="mostra o índice dos itens",
+                             layout=W.Layout(width="auto"))
+        indice = W.HTML(value="")
+
+        def alterna(mud):
+            indice.value = html_indice(exemplos, com_instrucao=False) if mud.get("new") else ""
+        ver.observe(alterna, names="value")
+        extra = [ver, indice]
+    except Exception:
+        ver, indice, extra = None, None, []
+    display(W.VBox(([gx] if dois_niveis else []) + [cx, linha_cod, ajuda] + extra))
     saida = display(HTML(""), display_id=True)    # a área do cartão: uma saída comum, atualizada no lugar
     saida2 = display(HTML(""), display_id=True)   # o que chega depois (narração da IA): não redesenha o cartão
     partes, extras = [], []
@@ -1103,6 +1114,7 @@ def seletor(exemplos, item, resolver, ia=True, _widgets=None, _display=None):
     cx.observe(trocou, names="value")
     gx.observe(trocou_grupo, names="value")
     cod.observe(digitou, names="value")
+    _ULTIMO.update(ver=ver, indice=indice)
     _ULTIMO.update(caixa=cx, grupo=gx if dois_niveis else None, codigo=cod, aviso=aviso, saida=saida, trocou=trocou,
                    partes=partes, extras=extras)   # para ensaios fora do Colab
     estado["ultimo"] = inicial
@@ -1168,3 +1180,51 @@ def passo_enunciado(P, figura=None, alt="", tente="", secao=""):
                    "você tocar no botão.")
     P.travar_apos("tente")
     return P
+
+
+
+# --------------------------------------------------------------------------------------------- índice dos itens
+def html_indice(exemplos, celula_meu="✏️ Resolva o seu problema", com_instrucao=True):
+    """O índice de todos os itens do notebook, agrupados como na caixa (Aula NN · título; Lista do módulo MX; ✏️).
+    É a saída gravada no .ipynb publicado (gerada pelo build, sem executar nada) e o que o botão "Ver todos os
+    itens" mostra. Duas colunas no computador, uma no celular; sem figura."""
+    exemplos = list(exemplos or [])
+    grupos, ordem = {}, []
+    for e in exemplos:
+        g = grupo_padrao(e)
+        if g not in grupos:
+            grupos[g] = []
+            ordem.append(g)
+        grupos[g].append(str(e.get("rotulo", "")))
+    primeiros = [grupos[g][0].split("·")[0].strip() for g in ordem if not g.startswith("Lista")]
+    primeiros = [p for p in primeiros if p][:4]
+    pid = "sdpi" + hashlib.md5("|".join(ordem).encode()).hexdigest()[:6]
+    css = (f"#{pid}{{font:15px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#1b1b1b;"
+           f"background:#fff;border:1px solid #cfd6e0;border-radius:14px;max-width:1000px;margin:6px 0;"
+           f"overflow:hidden;color-scheme:light}}"
+           f"#{pid} .sdpi-topo{{background:#eef3fa;padding:12px 16px;border-bottom:1px solid #cfd6e0}}"
+           f"#{pid} .sdpi-cols{{columns:2 340px;column-gap:28px;padding:10px 16px 12px}}"
+           f"#{pid} .sdpi-g{{break-inside:avoid;margin:0 0 10px}}"
+           f"#{pid} .sdpi-t{{font-weight:700;color:{AZUL};font-size:14px;margin:6px 0 2px}}"
+           f"#{pid} .sdpi-g div{{font-size:14px;padding:1px 0}}"
+           f"#{pid} .sdpi-g code{{font-weight:700;color:#1b1b1b;background:#eef1f5;border-radius:4px;padding:0 4px;"
+           f"margin-right:4px}}")
+    S = [f"<div class=\"sdpi\" id=\"{pid}\"><style>{css}</style>"]
+    if com_instrucao:
+        ex = (" (por exemplo, " + ", ".join(primeiros) + ")") if primeiros else ""
+        S.append(f"<div class=\"sdpi-topo\"><b>Aperte ▶ uma vez nesta célula</b> e escolha nas listas o código que "
+                 f"está no slide{ex}. Estes são todos os itens deste notebook:</div>")
+    S.append("<div class=\"sdpi-cols\">")
+    for g in ordem:
+        linhas = []
+        for r in grupos[g]:
+            cod, _, resto = r.partition("·")
+            if resto:
+                linhas.append(f"<div><code>{_h.escape(cod.strip())}</code>{_h.escape(resto.strip())}</div>")
+            else:
+                linhas.append(f"<div>{_h.escape(r)}</div>")
+        S.append(f"<div class=\"sdpi-g\"><div class=\"sdpi-t\">{_h.escape(g)}</div>{''.join(linhas)}</div>")
+    S.append(f"<div class=\"sdpi-g\"><div class=\"sdpi-t\">{_h.escape(MEU_GRUPO)}</div><div>Para resolver um problema seu, use a "
+             f"célula <b>{_h.escape(celula_meu)}</b>, logo abaixo: preencha os campos e aperte ▶.</div></div>")
+    S.append("</div></div>")
+    return "".join(S)

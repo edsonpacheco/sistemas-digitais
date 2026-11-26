@@ -1557,11 +1557,13 @@ def normalizar_ff(dados: dict) -> dict:
             raise ValueError("o flip-flop precisa das ondas das entradas")
         estica = lambda v: [x for x in (v + [v[-1]] * (n - len(v))) for _ in (0, 1)]
         d["entradas"] = {k: "".join(map(str, estica(v))) for k, v in ondas.items()}
-        d["clock"] = "01" * n
-        d["borda"] = "subida"
+        desce = str(d.get("borda", "subida")).lower().startswith("desc")
+        d["clock"] = ("10" if desce else "01") * n
+        d["borda"] = "descida" if desce else "subida"
         d["por_borda"] = True
-        d.setdefault("unidade", "cada valor das entradas vale durante um período do relógio; a borda de subida "
-                                "fica no fim do período (o valor já está parado quando ela chega)")
+        d.setdefault("unidade", "cada valor das entradas vale durante um período do relógio; a borda de "
+                                + ("descida" if desce else "subida")
+                                + " fica no fim do período (o valor já está parado quando ela chega)")
     return d
 
 
@@ -2271,7 +2273,10 @@ class MaquinaGeral(MaquinaEstados):
             raise ValueError("a codificação tem de dar um código para cada estado")
         letras_ent = [self.letra[nm] for nm in self.nomes_ent]
         k = len(next(iter(codigos.values())))
-        vs = ["Q"] if k == 1 and "Q" not in letras_ent else _letras_livres(k, set(letras_ent))
+        # uma saída chamada RC (ou DA, TB...) se confundiria com a entrada R do flip-flop C: evita essas letras
+        presas = {nm[-1] for nm in self._binarias if len(nm) == 2 and nm[0] in "DTJKSR"}
+        vs = ["Q"] if k == 1 and "Q" not in letras_ent and "Q" not in presas else \
+            _letras_livres(k, set(letras_ent) | presas)
         prox = lambda s, v: self.proximo(s, v)
         p = projetar_geral(self.estados, codigos, letras_ent, prox, self._binarias, self.tipo == "moore", tipo_ff, vs,
                            self.descricao, {L: nm for nm, L in self.letra.items()})

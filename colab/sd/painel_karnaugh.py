@@ -70,6 +70,35 @@ def _mapa_vazio(R):
                          titulo="o mapa, ainda vazio")
 
 
+def _passo_alternativas(P, R, cores):
+    """Quando há mais de uma cobertura mínima: um mapa por resposta (até 3), todas com o mesmo custo."""
+    from .quine import coberturas_minimas
+    from .expr import formatar, Or, Const
+    from .desenho import mapa_karnaugh
+    por_cubo = {g.cubo: g for g in R.primos}
+    sols = coberturas_minimas([g.cubo for g in R.primos], R.alvo, [g.cubo for g in R.essenciais])
+    if len(sols) < 2:
+        return
+    figs, marcas = [], []
+    for k, sol in enumerate(sols[:3], 1):
+        gs = [por_cubo[c] for c in sol]
+        ts = [g.termo for g in gs]
+        e = Const(0) if not ts else (ts[0] if len(ts) == 1 else Or(*ts))
+        grupos = [{"celulas": g.celulas, "rotulo": formatar(g.termo), "cor": cores.get(g.celulas)} for g in gs]
+        figs.append(mapa_karnaugh(R.variaveis, R.valores(), grupos=grupos, legenda=False,
+                                  titulo=f"resposta {k}: {R.saida} = {formatar(e)}"))
+        marcas.append((CORES_GRUPO[(k - 1) % len(CORES_GRUPO)], f"{R.saida} = {formatar(e)}", f"resposta {k}", ""))
+    n = len(sols)
+    P.passo("Outras coberturas igualmente boas", figs, chave="alternativas", secao="6",
+            feito=f"Esta função tem **{n}** respostas mínimas"
+                  + (" (mostramos 3)" if n > 3 else "") + f", todas com {R.custo[0]} termos e {R.custo[1]} letras.",
+            marcas=marcas,
+            porque="Depois dos essenciais, mais de uma escolha de grupos cobre as células que faltavam com o mesmo "
+                   "custo: nenhuma é melhor que a outra.",
+            repare="Qualquer uma delas está certa; a célula **Confira a sua resposta** aceita todas.",
+            alt="Mapas com as respostas mínimas de mesmo custo")
+
+
 def painel_karnaugh(R, codigo="", titulo="", origem="", contexto="", secao="", lista=False, aviso="", passo=None):
     """Monta o painel de um ResultadoKarnaugh. Devolve (Painel, número do passo inicial).
     passo: chave ou número do passo em que o painel abre (campo "passo" do registro); sem ele, usa a seção."""
@@ -182,6 +211,8 @@ def painel_karnaugh(R, codigo="", titulo="", origem="", contexto="", secao="", l
             porque=f"O programa conferiu linha por linha da tabela-verdade: a expressão vale o mesmo que a função dada "
                    f"nas {R.linhas_conferidas} linhas especificadas.",
             repare="Cada grupo do mapa virou uma porta do circuito. Menos grupos e grupos maiores = circuito menor.")
+    # 6b. (só quando a resposta mínima não é única) as outras coberturas de mesmo custo
+    _passo_alternativas(P, R, cores)
     # 7. (só quando há X) com e sem os irrelevantes
     if R.irrelevantes:
         sem = karnaugh(vs, R.mintermos, [], forma=R.forma, saida=R.saida)

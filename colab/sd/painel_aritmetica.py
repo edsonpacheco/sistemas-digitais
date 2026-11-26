@@ -23,12 +23,13 @@ __all__ = ["resolver_aritmetica", "meu_aritmetica", "conferir_aritmetica", "pain
 TEMA = "Aritmética binária: somar e subtrair como na conta armada, com números negativos em complemento de 2"
 COTIDIANO = "conta armada do caderno, hodômetro andando para trás, termômetro de rua, copo que transborda"
 CHAVES = ["enunciado", "tente", "armar", "coluna_<k>", "colunas", "vai_um_final", "representar", "complemento",
-          "somar", "descartar", "estouro", "inverter", "somar1", "faixa", "parciais", "final"]
+          "somar", "descartar", "estouro", "inverter", "somar1", "faixa", "pesos", "parciais", "final"]
 SECAO_CHAVE = {2: "coluna", 3: "coluna", 4: "complemento", 5: "faixa", 6: "somar", 7: "estouro", 8: "parciais"}
 CAMPOS_MEU = [
     ("conta", "a conta, com os números em binário (1011 + 0111) ou em decimal (45 - 20; aceita negativos: 5 - 12); "
               "use + para somar, - para subtrair, x para multiplicar; um número só, com sinal, pede a representação: "
-              "-0101 (o oposto de 0101, em complemento de 2) ou -21 (escrever -21 com os bits pedidos)"),
+              "-0101 (o oposto de 0101, em complemento de 2), -21 (escrever -21 com os bits pedidos) ou 10110100 (que "
+              "número é este padrão de bits?)"),
     ("bits", "quantos bits a conta usa (ex.: 8); vazio = o necessário"),
     ("com_sinal", "marque para ler os números com sinal, em complemento de 2"),
 ]
@@ -59,6 +60,8 @@ def _tipo(d, secao=""):
     op = str(d.get("operacao", "soma")).lower()
     if op.startswith("mult") or sec == 8:
         return "mult"
+    if d.get("ler") is not None:
+        return "ler"
     if d.get("complemento_de") or sec == 4:
         return "comp"
     if sec == 5 or d.get("valor") is not None:
@@ -307,6 +310,53 @@ def painel_faixa(valor, n, P, lista, secao="5"):
     return {"tipo": "faixa", "valor": valor, "n": n, "resultado": r.resultado}
 
 
+def painel_ler(x, com_sinal, P, lista, secao="5"):
+    """Que número é este padrão de bits? Com sinal, o bit da esquerda pesa −2^(n−1)."""
+    from .aritmetica import inverter, complemento2
+    from .numeros import desenhar_grade
+    x = str(x)
+    n = len(x)
+    cab = [f"2^{k}" for k in range(n - 1, -1, -1)]
+    pesos = [(-(2 ** (n - 1)) if (com_sinal and i == 0) else 2 ** (n - 1 - i)) for i in range(n)]
+    v = sum(p for p, b in zip(pesos, x) if b == "1")
+    P.passo("O padrão de bits", desenhar_grade([list(x)], cab, f"{x}, {n} bits", destaque_colunas={0},
+                                               legenda=False).figure, chave="enunciado",
+            feito=f"Que número é {x}, lido {'com sinal (complemento de 2)' if com_sinal else 'sem sinal'}?",
+            porque="Os mesmos bits valem números diferentes conforme a leitura: com sinal ou sem sinal.",
+            repare=f"O bit da esquerda, em laranja, é {x[0]}" + (": é o bit de sinal." if com_sinal else "."))
+    _tente(P, lista, "a leitura")
+    termos = [f"{p}" for p, b in zip(pesos, x) if b == "1"] or ["0"]
+    P.passo("Somar os pesos", None, chave="pesos", secao=secao,
+            corpo_html=tabela_html(["bit"] + [f"{'−' if (com_sinal and i == 0) else ''}2^{n - 1 - i}"
+                                              for i in range(n)],
+                                   [["valor"] + list(x), ["peso"] + [str(p) for p in pesos]], {0: "repare"}),
+            feito=f"Somamos os pesos dos bits 1: {' + '.join(termos).replace('-', '−')} = **{str(v).replace('-', '−')}**.",
+            porque=("Em **complemento de 2**, o bit de sinal pesa −2^(n−1); os outros pesam o mesmo que sem sinal."
+                    if com_sinal else "Sem sinal, cada bit pesa uma potência de 2, como na mudança de base."),
+            repare=("Bit de sinal 1: o número é negativo." if com_sinal and x[0] == "1" else
+                    "Bit da esquerda 0: o número é positivo nas duas leituras." if x[0] == "0" else
+                    f"Com sinal, este mesmo padrão valeria {v - 2 ** n}."))
+    if com_sinal and x[0] == "1":
+        c2 = complemento2(x).resultado
+        P.passo("Conferir pelo oposto", desenhar_grade([list(x), list(inverter(x)), list(c2)], cab,
+                                                       "x, invertido e invertido + 1", destaque_linhas={2},
+                                                       legenda=False).figure,
+                chave="complemento", secao="4. Complemento de 1 e complemento de 2",
+                feito=f"Invertendo e somando 1: {x} → {c2} = {int(c2, 2)}. Então {x} é −{int(c2, 2)}.",
+                porque="O complemento de 2 de um negativo dá o seu módulo.",
+                repare="Os dois caminhos têm de dar o mesmo número.")
+    P.passo("O número", None, chave="final", secao=secao, resultado=f"{x} = {v}",
+            feito=f"{x} lido {'com sinal' if com_sinal else 'sem sinal'} vale **{str(v).replace('-', '−')}**.",
+            porque=f"Com {n} bits, a faixa vai de {-(2 ** (n - 1))} a {2 ** (n - 1) - 1} com sinal e de 0 a "
+                   f"{2 ** n - 1} sem sinal.",
+            repare=(f"Sem sinal, o mesmo padrão valeria {int(x, 2)}." if com_sinal else
+                    f"Com sinal, o mesmo padrão valeria {v - 2 ** n if x[0] == '1' else v}."))
+    if com_sinal:
+        P.aposta(f"{x}, lido com sinal, é positivo ou negativo?", ["positivo", "negativo"],
+                 certo="negativo" if x[0] == "1" else "positivo", revela_em=P.indice("pesos"))
+    return {"tipo": "ler", "x": x, "n": n, "valor": v, "com_sinal": bool(com_sinal), "resultado": str(v)}
+
+
 def painel_mult(a, b, P, lista, secao="8"):
     from .aritmetica import multiplicar, limpar
     from .numeros import desenhar_grade
@@ -349,6 +399,9 @@ def painel_aritmetica(d, codigo="", titulo="", origem="", contexto="", secao="",
     elif tipo == "comp":
         x = d.get("complemento_de") or b
         dados = f"escrever o oposto de {limpar(x)} ({int(limpar(x), 2)}) com {n} bits, em complemento de 2."
+    elif tipo == "ler":
+        dados = f"ler {d['ler']} ({len(str(d['ler']))} bits) " + ("com sinal (complemento de 2)." if d.get("sinal")
+                                                                   else "sem sinal.")
     elif tipo == "faixa":
         v = int(d["valor"]) if d.get("valor") is not None else \
             interpretar(_bits(a, n), "c2").resultado - interpretar(_bits(b, n), "c2").resultado
@@ -362,6 +415,8 @@ def painel_aritmetica(d, codigo="", titulo="", origem="", contexto="", secao="",
         R = painel_mult(a, b, P, lista)
     elif tipo == "comp":
         R = painel_comp(d.get("complemento_de") or b, n, P, lista)
+    elif tipo == "ler":
+        R = painel_ler(str(d["ler"]), bool(d.get("sinal")), P, lista)
     elif tipo == "faixa":
         R = painel_faixa(v, n, P, lista)
     elif tipo == "c2":
@@ -390,6 +445,7 @@ def objetivo_padrao(R):
             "c2": "fazer a conta em complemento de 2 e verificar se houve estouro.",
             "comp": "escrever o oposto do número em complemento de 2 (inverter e somar 1).",
             "faixa": "escrever o número com sinal no número de bits pedido.",
+            "ler": "descobrir que número o padrão de bits representa, somando os pesos.",
             "mult": "multiplicar deslocando e somando os produtos parciais."}[t]
 
 
@@ -402,6 +458,8 @@ def _campos(R):
         return [("conta", f"-{R['x']}"), ("bits", str(R["n"])), ("com_sinal", "True")]
     if t == "faixa":
         return [("conta", str(R["valor"])), ("bits", str(R["n"])), ("com_sinal", "True")]
+    if t == "ler":
+        return [("conta", R["x"]), ("bits", ""), ("com_sinal", str(R["com_sinal"]))]
     op = "-" if str(d.get("operacao", "")).startswith("sub") else "+"
     return [("conta", f"{R['a']} {op} {R['b']}"), ("bits", str(R.get("n", ""))), ("com_sinal", str(t == "c2"))]
 
@@ -435,6 +493,12 @@ def _ler_conta(conta, bits, com_sinal):
             n = int(bits) if str(bits or "").strip() else len(v)
             return ({"complemento_de": v, "bits": n, "sinal": True, "operacao": "subtracao"},
                     f"Li -{v} como o oposto do binário {v}: o complemento de 2 com {n} bits.")
+        if eh_bin(v):
+            if str(bits or "").strip() and int(bits) != len(v):
+                v = v[-int(bits):].rjust(int(bits), "0")
+            return ({"ler": v, "sinal": bool(com_sinal)},
+                    f"Li {v} como um padrão de bits só: que número ele é, "
+                    + ("com sinal (complemento de 2)." if com_sinal else "sem sinal."))
         try:
             val = int(v, 2) if eh_bin(v) else int(v)
         except ValueError:
@@ -503,6 +567,20 @@ def conferir_aritmetica(atual, resposta):
               f"exemplo: 10010) e aperte ▶." + extra, "info", "Como usar:")
         return None
     palavras = r.lower().replace(",", " ").split()
+    if R["tipo"] == "ler":
+        m = re.search(r"[-−]?\s*\d+", r)
+        if not m:
+            caixa("Digite o número em decimal, com o sinal se for negativo (ex.: -76).", "info", "Como usar:")
+            return None
+        dado = int(m.group(0).replace("−", "-").replace(" ", ""))
+        caixa(f"Conferindo a sua resposta para {qual}.", "info")
+        ok = dado == R["valor"]
+        veredito(ok, f"Certo: {R['x']} vale {R['valor']}." if ok else
+                 (f"Não: {dado} seria a leitura " + ("sem sinal" if R["com_sinal"] else "com sinal")
+                  + f"; {'com' if R['com_sinal'] else 'sem'} sinal, os pesos dão outro número."
+                  if dado in (int(R["x"], 2), int(R["x"], 2) - 2 ** R["n"]) else
+                  "Não: some de novo os pesos dos bits 1 (o bit de sinal pesa negativo)."))
+        return ok
     bits = next((p for p in palavras if set(p) <= {"0", "1"}), "")
     caixa(f"Conferindo a sua resposta para {qual}.", "info")
     out = conferir_bits(bits, R["resultado"], "o resultado") if bits else None

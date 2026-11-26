@@ -28,11 +28,19 @@ CHAVES = ["enunciado", "tente", "construcao", "diagrama", "tabela_estados", "moo
 SECAO_CHAVE = {2: "diagrama", 3: "moore_mealy", 4: "codificacao", 5: "mapa", 6: "simulacao", 7: "construcao",
                8: "diagrama"}
 CAMPOS_MEU = [
-    ("o_que", "detector Moore, detector Mealy ou gerador"),
-    ("padrao", "a sequência de bits a detectar ou a gerar (1011)"),
+    ("o_que", "detector Moore, detector Mealy, gerador ou máquina (tabela de estados)"),
+    ("padrao", "a sequência de bits a detectar ou a gerar (1011); na máquina, a tabela de estados: cada estado, as "
+               "saídas de Moore entre colchetes e as setas (TRAVADA [LIBERA=0]: F -> LIBERADA, E -> TRAVADA, - -> "
+               "TRAVADA; LIBERADA [LIBERA=1]: F -> LIBERADA, E -> TRAVADA, - -> LIBERADA); na Mealy, a saída na seta "
+               "(S0: 1 -> S1 / Z=0, 0 -> S0 / Z=0; ...)"),
     ("sobreposicao", "marque se uma ocorrência pode aproveitar o final da anterior (só no detector)"),
-    ("entrada", "os bits que chegam pelo fio, para simular o detector (0101101101); o gerador não tem entrada"),
+    ("entrada", "o que chega, borda a borda: bits no detector (0101101101), as entradas na máquina (E F E E F); o "
+                "gerador não tem entrada"),
+    ("codificacao", "binária (o padrão), Gray ou one-hot: o código de cada estado, na ordem da tabela"),
+    ("entrada_e_onda", "marque se a entrada é a forma de onda da aula (4 caracteres por período, borda de subida em "
+                       "t = 2, 6, 10, ...), e não um valor por borda"),
 ]
+MODOS = {"binária": "binaria", "binaria": "binaria", "gray": "gray", "one-hot": "one-hot", "onehot": "one-hot"}
 
 
 def _mapa(vs, m, x, nome):
@@ -55,18 +63,26 @@ def _tente(P, lista):
 def _montar(d):
     """A máquina (detector, gerador ou geral), os passos de construção, a entrada a simular e o projeto."""
     from .sequencial import (MaquinaGeral, detector_sequencia, gerador_sequencia, amostrar_nas_bordas, onda)
+    from .sequencial import _codigos_padrao
     ff = str(d.get("ff", "D")).upper()
     cod = d.get("codificacao") or d.get("codigos")
-    if d.get("transicoes") or (d.get("estados") and not d.get("detectar")):
-        G = MaquinaGeral(d)
-        ent = G.sequencia_dada() or G.sequencia_padrao()
-        return {"tipo": "geral", "M": G, "construcao": G.passos_construcao(), "entrada": ent, "P": G.projetar(ff),
-                "ff": ff, "padrao": None, "sobre": None}
+    modo = d.get("_modo")
+    try:
+        if d.get("transicoes") or (d.get("estados") and not d.get("detectar")):
+            G = MaquinaGeral(d)
+            ent = G.sequencia_dada() or G.sequencia_padrao()
+            return {"tipo": "geral", "M": G, "construcao": G.passos_construcao(), "entrada": ent,
+                    "P": G.projetar(ff, modo) if modo else G.projetar(ff), "ff": ff, "padrao": None, "sobre": None,
+                    "modo": modo}
+    except ValueError as e:
+        raise ErroAluno(f"Não consegui montar a máquina: {e}.") from None
+    por_modo = lambda M: {k: int(v, 2) for k, v in _codigos_padrao(M.estados, modo).items()}
     if d.get("gerar"):
         pad = "".join(str(b) for b in onda(str(d["gerar"])))
         M, ps = gerador_sequencia(pad)
-        return {"tipo": "gerador", "M": M, "construcao": ps, "entrada": None, "P": M.projetar(ff), "ff": ff,
-                "padrao": pad, "sobre": None}
+        return {"tipo": "gerador", "M": M, "construcao": ps, "entrada": None,
+                "P": M.projetar(ff, por_modo(M)) if modo else M.projetar(ff), "ff": ff, "padrao": pad, "sobre": None,
+                "modo": modo}
     if not d.get("detectar"):
         raise ErroAluno("Este item não diz o que a máquina faz (detectar, gerar ou a tabela de estados).")
     pad = "".join(str(b) for b in onda(str(d["detectar"])))
@@ -77,9 +93,14 @@ def _montar(d):
         ent = "".join(map(str, amostrar_nas_bordas(d["B"])[0]))
     else:
         ent = str(d.get("entrada") or ("0" + pad + pad[1:] + "0" + pad))
-    Pj = M.projetar(ff, {k: int(v, 2) for k, v in cod.items()}) if cod and set(cod) == set(M.estados) else M.projetar(ff)
+    if modo:
+        Pj = M.projetar(ff, por_modo(M))
+    elif cod and set(cod) == set(M.estados):
+        Pj = M.projetar(ff, {k: int(v, 2) for k, v in cod.items()})
+    else:
+        Pj = M.projetar(ff)
     return {"tipo": "detector", "M": M, "construcao": ps, "entrada": ent, "P": Pj, "ff": ff, "padrao": pad,
-            "sobre": sobre, "moore": tipo == "moore"}
+            "sobre": sobre, "moore": tipo == "moore", "modo": modo}
 
 
 def _sim(R):
@@ -211,7 +232,7 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
     for j, nm in enumerate(nomes_eq, 1):
         m, x, vs = Pj.extra["mapas"][nm]
         ne = nome_ff(nm, NOMES)
-        fig = _mapa([NOMES.get(v, v) for v in vs], m, x, ne) if len(vs) >= 2 else None
+        fig = _mapa([NOMES.get(v, v) for v in vs], m, x, ne) if 2 <= len(vs) <= 5 else None
         P.passo(f"Etapa 4: o mapa de {ne} ({j} de {len(nomes_eq)})", fig, chave=f"mapa:{ne}", secao="5",
                 feito=f"O mapa de {ne} usa {', '.join(NOMES.get(v, v) for v in vs)}: 1 em {_lista(m) or '(nenhum)'}"
                       + (f", X em {_lista(x)}." if x else "."),
@@ -222,7 +243,7 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
                 repare=f"{ne} = {EQ.get(ne, '')}.")
     if len(saidas_eq) > 2:
         figs = [_mapa([NOMES.get(v, v) for v in Pj.extra["mapas"][nm][2]], Pj.extra["mapas"][nm][0],
-                      Pj.extra["mapas"][nm][1], nm) for nm in saidas_eq if len(Pj.extra["mapas"][nm][2]) >= 2]
+                      Pj.extra["mapas"][nm][1], nm) for nm in saidas_eq if 2 <= len(Pj.extra["mapas"][nm][2]) <= 5]
         P.passo("Etapa 4: os mapas das saídas", figs or None, chave="mapa:saidas", secao="5",
                 feito=f"Cada saída ({_lista(saidas_eq)}) tem o seu mapa, só com os bits do estado.",
                 porque="Lógica de saída de Moore: depende só do estado. Saída com cores (verde, amarelo...) vira uma "
@@ -349,13 +370,95 @@ def objetivo_padrao(R):
             "geral": "desenhar o diagrama, codificar os estados, tirar as equações e simular a máquina."}[R["tipo"]]
 
 
+def _modo_de(R):
+    """O nome da codificação usada (binária, Gray ou one-hot), comparando com as três na ordem dos estados."""
+    from .sequencial import _codigos_padrao
+    M, cod = R["M"], R["P"].extra["codigos"]
+    for nome, modo in (("binária", "binaria"), ("Gray", "gray"), ("one-hot", "one-hot")):
+        if {s: int(v, 2) for s, v in _codigos_padrao(M.estados, modo).items()} == {s: int(c) for s, c in cod.items()}:
+            return nome
+    return "binária"
+
+
+def _par(txt):
+    k, _, v = txt.partition("=")
+    v = v.strip()
+    return k.strip(), (int(v) if v in ("0", "1") else v)
+
+
+def ler_maquina(texto):
+    """A tabela de estados digitada na ✏️ -> dados do registro (o formato de MaquinaGeral).
+    'TRAVADA [LIBERA=0]: F -> LIBERADA, E -> TRAVADA; LIBERADA [LIBERA=1]: ...' (Moore) ou
+    'S0: 1 -> S1 / Z=0, 0 -> S0 / Z=0; ...' (Mealy). Blocos opcionais: 'entradas = B, T' e 'inicial = S0'."""
+    blocos = [b.strip() for b in re.split(r"[;\n]", str(texto or "")) if b.strip()]
+    estados, tr, sm, sy, extra = [], {}, {}, {}, {}
+    for b in blocos:
+        m = re.match(r"^(entradas|inicial)\s*=\s*(.+)$", b, re.I)
+        if m:
+            extra[m.group(1).lower()] = m.group(2).strip()
+            continue
+        m = re.match(r"^([^\s:\[\]]+)\s*(?:\[([^\]]*)\])?\s*:\s*(.+)$", b)
+        if not m:
+            raise ErroAluno(f"Não entendi '{b}'. Escreva cada estado assim: NOME [SAIDA=1]: entrada -> PRÓXIMO, "
+                            f"outra -> PRÓXIMO (separe os estados por ';').")
+        nome, sa, resto = m.group(1), m.group(2), m.group(3)
+        estados.append(nome)
+        if sa:
+            sm[nome] = dict(_par(x) for x in re.split(r"[,\s]+", sa.strip()) if "=" in x)
+        tr[nome] = {}
+        for t in [x.strip() for x in resto.split(",") if x.strip()]:
+            m2 = re.match(r"^(.+?)\s*(?:->|→)\s*([^\s/]+)\s*(?:/\s*(.+))?$", t)
+            if not m2:
+                raise ErroAluno(f"Não entendi a seta '{t}' do estado {nome}: escreva entrada -> PRÓXIMO (ex.: F -> "
+                                f"LIBERADA; '-' é nenhuma entrada em 1, 'senao' é o resto).")
+            cond, dest, out = m2.group(1).strip(), m2.group(2).strip(), m2.group(3)
+            tr[nome][cond] = dest
+            if out:
+                sy.setdefault(nome, {})[cond] = dict(_par(x) for x in re.split(r"[\s&]+", out.strip()) if "=" in x)
+    if not estados:
+        raise ErroAluno("Escreva a tabela de estados no campo padrao (veja o exemplo no texto da célula).")
+    d = {"tipo": "Mealy" if sy else "Moore", "estados": estados, "inicial": extra.get("inicial", estados[0]),
+         "transicoes": tr, "saidas": sy or sm}
+    if extra.get("entradas"):
+        d["entradas"] = [x for x in re.split(r"[,\s]+", extra["entradas"]) if x]
+    return d
+
+
+def texto_maquina(d):
+    """O inverso de ler_maquina: a tabela de estados do item no formato da ✏️."""
+    mealy = str(d.get("tipo", "Moore")).lower() == "mealy"
+    sa = d.get("saidas") or {}
+    blocos = []
+    if d.get("entradas"):
+        blocos.append("entradas = " + ", ".join(d["entradas"]))
+    est = list(d.get("estados") or d["transicoes"])
+    if d.get("inicial") and d["inicial"] != est[0]:
+        blocos.append(f"inicial = {d['inicial']}")
+    for s_ in est:
+        cab = s_
+        if not mealy and sa.get(s_):
+            cab += " [" + ", ".join(f"{k}={v}" for k, v in sa[s_].items()) + "]"
+        setas = []
+        for c, dest in d["transicoes"][s_].items():
+            o = (sa.get(s_) or {}).get(c) if mealy else None
+            setas.append(f"{c} -> {dest}" + (" / " + " ".join(f"{k}={v}" for k, v in o.items()) if o else ""))
+        blocos.append(f"{cab}: " + ", ".join(setas))
+    return "; ".join(blocos)
+
+
 def _campos(R):
+    cod = _modo_de(R)
+    d = R.get("dados", {})
     if R["tipo"] == "detector":
+        onda_b = bool(d.get("B") and not d.get("entrada"))
         return [("o_que", "detector " + ("Moore" if R["moore"] else "Mealy")), ("padrao", R["padrao"]),
-                ("sobreposicao", str(R["sobre"])), ("entrada", R["entrada"])]
+                ("sobreposicao", str(R["sobre"])), ("entrada", d["B"] if onda_b else R["entrada"]),
+                ("codificacao", cod), ("entrada_e_onda", str(onda_b))]
     if R["tipo"] == "gerador":
-        return [("o_que", "gerador"), ("padrao", R["padrao"]), ("sobreposicao", "False"), ("entrada", "")]
-    return [("o_que", "detector Moore"), ("padrao", "1011"), ("sobreposicao", "True"), ("entrada", "0101101101")]
+        return [("o_que", "gerador"), ("padrao", R["padrao"]), ("sobreposicao", "False"), ("entrada", ""),
+                ("codificacao", cod), ("entrada_e_onda", "False")]
+    return [("o_que", "máquina (tabela de estados)"), ("padrao", texto_maquina(d)), ("sobreposicao", "False"),
+            ("entrada", " ".join(map(str, R["entrada"]))), ("codificacao", cod), ("entrada_e_onda", "False")]
 
 
 def resolver_maquinas(exemplos, item, ia=True):
@@ -372,28 +475,53 @@ def resolver_maquinas(exemplos, item, ia=True):
     return {"R": R, "exemplo": ex, "painel": P, "exemplos": exemplos}
 
 
-def meu_maquinas(o_que="detector Moore", padrao="", sobreposicao=True, entrada="", ia=True, exemplos=None):
+def meu_maquinas(o_que="detector Moore", padrao="", sobreposicao=True, entrada="", codificacao="binária",
+                 entrada_e_onda=False, ia=True, exemplos=None):
     if not str(padrao or "").strip():
         como_fazer_o_meu(CAMPOS_MEU, {"o_que": "detector Moore", "padrao": "1011", "sobreposicao": "True",
                                       "entrada": "0101101101"}, motivo="Escreva o padrão no campo padrao.")
         return None
     q = str(o_que).lower()
+    ent = str(entrada or "").strip()
+    modo = MODOS.get(str(codificacao or "binária").strip().lower(), "binaria")
+    from .sequencial import amostrar_nas_bordas
     if q.startswith("gerador"):
         d = {"gerar": padrao}
+        como = f"Li: gerador de {padrao}"
+    elif q.startswith("máquina") or q.startswith("maquina"):
+        d = ler_maquina(padrao)
+        if ent:
+            if entrada_e_onda:
+                from .sequencial import MaquinaGeral
+                try:
+                    m_ent = MaquinaGeral(d).m
+                except ValueError as e:
+                    raise ErroAluno(f"Não consegui montar a máquina: {e}.") from None
+                if m_ent > 1:
+                    raise ErroAluno("A forma de onda serve para máquinas de uma entrada só; com várias, escreva as "
+                                    "entradas de cada borda (E F E E F).")
+                d["sequencia"] = [str(b) for b in amostrar_nas_bordas(ent)[0]]
+            else:
+                toks = [x for x in re.split(r"[\s,]+", ent) if x]
+                d["sequencia"] = list(toks[0]) if len(toks) == 1 and set(toks[0]) <= {"0", "1"} else toks
+        como = f"Li a tabela de estados com {_pl(len(d['estados']), 'um estado', str(len(d['estados'])) + ' estados')}"
     else:
         d = {"tipo": "Mealy" if "mealy" in q else "Moore", "detectar": padrao, "sobreposicao": bool(sobreposicao)}
-        if str(entrada or "").strip():
-            d["entrada"] = str(entrada).strip()
-    P, R = painel_maquinas(d, "✏️", "Seu problema", "os dados que você digitou",
-                           f"Li: {o_que} de {padrao}" + (f", entrada {entrada}." if entrada and not q.startswith("gerador")
-                                                         else "."))
+        if ent:
+            d["B" if entrada_e_onda else "entrada"] = ent
+        como = f"Li: {o_que} de {padrao}" + (f", entrada {ent}" if ent else "")
+    d["_modo"] = modo
+    como += (", entrada lida nas bordas da forma de onda" if entrada_e_onda and ent and not q.startswith("gerador")
+             else "") + f"; codificação {codificacao}."
+    P, R = painel_maquinas(d, "✏️", "Seu problema", "os dados que você digitou", como)
     P.objetivo = objetivo_padrao(R)
     apresentar(P, 1, ia, TEMA, COTIDIANO)
     return {"R": R, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}
 
 
-def explorar_maquinas(atual, simular_com="", comecar_em="", ia=False):
-    """A célula 🔍: a máquina do item atual com outra sequência de entradas e/ou outro estado inicial."""
+def explorar_maquinas(atual, simular_com="", comecar_em="", codificacao="a do item", ia=False):
+    """A célula 🔍: a máquina do item atual com outra sequência de entradas e/ou outro estado inicial; com outra
+    codificação, o painel inteiro é refeito (mapas, equações e circuito) e passa a ser o item conferido."""
     from .cenario import caixa
     from .sequencial import desenhar_trajetoria
     if not atual or "R" not in atual:
@@ -403,6 +531,26 @@ def explorar_maquinas(atual, simular_com="", comecar_em="", ia=False):
     R = atual["R"]
     M, Pj = R["M"], R["P"]
     ent_txt, ini_txt = str(simular_com or "").strip(), str(comecar_em or "").strip()
+    modo = MODOS.get(str(codificacao or "").strip().lower())
+    if modo:
+        d = dict(R.get("dados", {}))
+        d["_modo"] = modo
+        if ent_txt:
+            toks = [x for x in re.split(r"[\s,;]+", ent_txt) if x]
+            if R["tipo"] == "geral":
+                d["sequencia"] = list(toks[0]) if len(toks) == 1 and set(toks[0]) <= {"0", "1"} else toks
+            else:
+                d["entrada"] = "".join(toks)
+                d.pop("B", None)
+        if ini_txt and R["tipo"] == "geral":
+            d["inicial"] = next((s for s in M.estados if str(s).upper() == ini_txt.upper()), d.get("inicial"))
+        ex = atual.get("exemplo", {})
+        P2, R2 = painel_maquinas(d, "🔍", f"{ex.get('rotulo', 'O item')} em {codificacao}", ex.get("origem", ""),
+                                 ex.get("contexto", ""), secao=ex.get("secao", ""))
+        P2.objetivo = f"refazer o projeto com a codificação {codificacao} e comparar as equações."
+        apresentar(P2, 1, ia, TEMA, COTIDIANO)
+        return {"R": R2, "exemplo": {**ex, "codigo": f"{ex.get('codigo', '')} em {codificacao}".strip()},
+                "painel": P2, "exemplos": atual.get("exemplos")}
     if not ent_txt and not ini_txt:
         caixa("Escreva em simular_com a sua sequência de entradas (por exemplo 0101101 no detector, ou E F E E F na "
               "catraca) e/ou em comecar_em o estado em que a máquina começa (o nome, como S2 ou LIBERADA, ou o código, "

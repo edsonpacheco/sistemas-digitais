@@ -57,6 +57,30 @@ def de_bcd(bits) -> Conta:
     return Conta(v, p, tab, ["grupo", "dígito"])
 
 
+def somar_bcd(a, b) -> Conta:
+    """Soma em BCD, dígito a dígito da direita: soma binária de 4 bits mais o vai-um; se passar de 9 (ou der
+    vai-um), soma 0110 (seis) e leva 1 para o dígito seguinte. tabela: uma linha por dígito, da direita:
+    [A, B, vai-um que entra, soma binária (5 bits), corrige?, dígito BCD, vai-um que sai]."""
+    ta, tb = _digitos_decimais(a), _digitos_decimais(b)
+    n = max(len(ta), len(tb))
+    ta, tb = ta.rjust(n, "0"), tb.rjust(n, "0")
+    tab, vai, saida = [], 0, []
+    for da, db in zip(reversed(ta), reversed(tb)):
+        s = int(da) + int(db) + vai
+        cor = s > 9
+        r = (s + 6) & 0xF if cor else s
+        tab.append([da, db, vai, format(s, "05b"), cor, format(r, "04b"), int(cor)])
+        saida.append(format(r, "04b"))
+        vai = int(cor)
+    if vai:
+        saida.append("0001")
+    res = " ".join(reversed(saida))
+    p = [_passo("Somar dígito a dígito, da direita, e corrigir com 0110 quando passa de 9", f"{ta} + {tb}", res,
+                "Os grupos 1010 a 1111 não existem em BCD: somar seis pula esses seis códigos e gera o vai-um.")]
+    assert de_bcd(res).resultado == int(ta) + int(tb)
+    return Conta(res, p, tab, ["A", "B", "vai-um", "soma", "corrige", "BCD", "vai-um final"])
+
+
 # ------------------------------------------------------------- Excesso-3
 def para_excesso3(n) -> Conta:
     """Decimal para Excesso-3: cada dígito d vira o binário de d + 3 (4 bits)."""

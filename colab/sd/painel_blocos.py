@@ -13,6 +13,8 @@ XOR como inversor controlado, somador/subtrator, estouro (overflow).
 """
 from __future__ import annotations
 
+import re
+
 from .painel import (Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_codigo, como_fazer_o_meu, tabela_html,
                      _lista, _pl)
 from .cenario import ErroAluno
@@ -24,19 +26,25 @@ TEMA = "Blocos combinacionais prontos: decodificador, codificador, multiplexador
 COTIDIANO = ("painel do elevador, interfone do prédio, disjuntor geral, ambulância no cruzamento, seletor de entrada da "
              "TV, agulha da ferrovia, ordem do dicionário, recado passado de mão em mão")
 CHAVES = ["enunciado", "tente", "entrada", "habilitacao", "saida", "ativo_baixo", "tabela", "saidas", "porta_ou_<F>",
-          "bcd", "segmentos", "coluna", "irrelevantes", "mapa", "ativas", "prioridade", "codigo", "selecao", "caminho",
+          "bcd", "segmentos", "anodo", "hexa", "coluna", "irrelevantes", "mapa", "sem_x", "ativas", "prioridade", "codigo", "selecao", "caminho",
           "varrer", "direto", "pares", "residuo", "conferir", "alinhar", "bits", "cascata", "tabela_sc", "estagios",
           "atraso", "xor_m", "cin", "estouro", "final"]
 SECAO_CHAVE = {2: "saida", 3: "segmentos", 4: "prioridade", 5: "caminho", 6: "residuo", 7: "saida", 8: "bits",
                9: "estagios", 10: "xor_m", 11: "porta_ou"}
-BLOCOS = ["decodificador", "display7", "codificador", "mux", "mux_gerador", "demux", "comparador", "somador",
+BLOCOS = ["decodificador", "decodificador_ativo_0", "decodificador_funcoes", "display7", "display7_anodo",
+          "display7_segmento", "codificador", "mux", "mux_gerador", "demux", "comparador", "somador",
           "somador_subtrator"]
 CAMPOS_MEU = [
     ("bloco", "um de: " + ", ".join(BLOCOS)),
-    ("entradas", "decodificador: os bits da entrada (101); display7: o dígito (0 a 15); codificador: I7...I0 "
+    ("entradas", "decodificador e decodificador_ativo_0: os bits da entrada (101); decodificador_funcoes: os "
+                 "mintermos de cada função (F = 0, 3, 5; ou M = 3, 5, 6, 7; U = 0, 7); display7 e display7_anodo: o "
+                 "dígito, de 0 a 15 em decimal (12) ou em hexadecimal (C ou 0xC); display7_segmento: o segmento (a a g); "
+                 "codificador: I7...I0 "
                  "(00101100); mux: D0 D1 ... com D0 primeiro (01101001); mux_gerador: os mintermos (3, 5, 6, 7); "
                  "demux: o dado (0 ou 1); comparador e somadores: A em binário"),
-    ("selecao_ou_B", "mux e demux: a seleção (110); comparador e somadores: B em binário; mux_gerador: o número de "
+    ("selecao_ou_B", "decodificadores: a habilitação EN (vazio = 1, ligado; 0 desliga todas as saídas); "
+                     "decodificador_funcoes: quantas variáveis (vazio = o necessário); "
+                     "mux e demux: a seleção (110); comparador e somadores: B em binário; mux_gerador: o número de "
                      "variáveis (3); somador_subtrator: B, M (0 soma, 1 subtrai) e, se quiser, os bits, separados "
                      "por vírgula (0101, 1 ou -3, 1, 8: aceita decimal com sinal); os outros blocos não usam"),
 ]
@@ -91,7 +99,8 @@ def _decodificador(P, d, lista):
                          [(f"Y{i}", v, en and i == k) for i, v in enumerate(y)], nome_bloco=f"DEC {n}→{2 ** n}")
     termo = " ".join(f"A{n - 1 - i}" + ("" if c == "1" else "'") for i, c in enumerate(e))
     P.passo(f"Ativar só a saída Y{k}", _fig(fig), chave="saida", secao="2",
-            feito=(f"Só Y{k} ficou ativa." if en else "Com EN = 0, nenhuma saída ficou ativa."),
+            feito=(f"Só Y{k} ficou ativa." if en else
+                   f"Com EN = 0, nenhuma saída ficou ativa: todas em {1 - at}, mesmo com a entrada {e}."),
             porque=f"Cada saída é um **mintermo**: Y{k} = {termo} só vale 1 quando as entradas são exatamente {e}.",
             repare=f"As outras {2 ** n - 1} saídas ficam inativas.")
     if ab:
@@ -99,7 +108,8 @@ def _decodificador(P, d, lista):
                                                             [(f"Y{i}", v, en and i == k) for i, v in enumerate(y)],
                                                             nome_bloco=f"DEC {n}→{2 ** n}")),
                 chave="ativo_baixo", secao="2",
-                feito=f"Aqui, ativa quer dizer 0: Y{k} = 0 e todas as outras ficam em 1.",
+                feito=(f"Aqui, ativa quer dizer 0: Y{k} = 0 e todas as outras ficam em 1." if en else
+                       "Aqui, ativa quer dizer 0; com EN = 0, todas as saídas ficam em 1 (nenhuma ativa)."),
                 porque="Com a **bolinha** na saída, ela age em nível baixo, como no 74138.",
                 repare="A saída ativa continua sendo a de número igual à entrada.")
     cab = [f"A{n - 1 - i}" for i in range(n)] + [f"Y{i}" for i in range(2 ** n)]
@@ -109,13 +119,19 @@ def _decodificador(P, d, lista):
                 feito="Uma linha por combinação das entradas; em cada linha, uma só saída ativa.",
                 porque="Cada coluna de saída é um mintermo.", repare="A linha da entrada deste item está em laranja.")
     P.passo("A resposta", None, chave="final", secao="2",
-            resultado=(f"entrada {e} → Y{k} ativa (= {at})" if en else "EN = 0: nenhuma saída ativa"),
+            resultado=(f"entrada {e} → Y{k} ativa (= {at}); saídas Y0 a Y{2 ** n - 1} = {''.join(map(str, y))}"
+                       if en else f"EN = 0: nenhuma saída ativa; Y0 a Y{2 ** n - 1} = {''.join(map(str, y))}"),
             feito=f"Com a entrada {e}" + (f", a saída Y{k} fica em {at}." if en else ", o bloco está desligado."),
             porque="O programa simulou o bloco e conferiu cada saída pelo seu mintermo.",
             repare="No painel do elevador: uma lâmpada por andar.")
-    P.aposta("qual saída fica ativa?", [f"Y{i}" for i in range(2 ** n)] if n <= 3 else [f"Y{k - 1}", f"Y{k}", f"Y{k + 1}"],
-             certo=f"Y{k}", revela_em=P.indice("saida"))
-    return {"bloco": "decodificador", "resultado": f"Y{k}", "dados": d}
+    if en:
+        P.aposta("qual saída fica ativa?", [f"Y{i}" for i in range(2 ** n)] if n <= 3 else
+                 [f"Y{j}" for j in (k - 1, k, k + 1) if 0 <= j < 2 ** n], certo=f"Y{k}", revela_em=P.indice("saida"))
+    else:
+        P.aposta("com EN = 0, quantas saídas ficam ativas?", ["nenhuma", "uma", "todas"], certo="nenhuma",
+                 revela_em=P.indice("habilitacao"))
+    return {"bloco": "decodificador", "resultado": f"Y{k}" if en else "nenhuma", "dados": d,
+            "saidas": "".join(map(str, y)), "ativo_baixo": ab}
 
 
 def _funcoes(P, d, lista):
@@ -154,6 +170,7 @@ def _funcoes(P, d, lista):
 
 def _display(P, d, lista):
     from .blocos import display7, desenhar_7seg, tabela_7seg, mintermos_segmento, SEGMENTOS
+    from .kmap import karnaugh
     import matplotlib.pyplot as plt
     out = {"bloco": "display7", "dados": d, "resultado": ""}
     if "digito" in d:
@@ -172,7 +189,26 @@ def _display(P, d, lista):
                 repare="Anodo comum: o segmento acende com 0." if d.get("anodo_comum") else
                        "Catodo comum: o segmento acende com 1.")
         out["resultado"] = "".join(acesos)
-        if dg <= 9:
+        if d.get("anodo_comum"):
+            niv = r.resultado
+            P.passo("Anodo comum: aceso = 0", _grade([list(SEGMENTOS[dg]), list(niv)], list("abcdefg"),
+                                                     "1ª linha: aceso; 2ª: o nível no pino",
+                                                     destaque_linhas={1}), chave="anodo", secao="3",
+                    feito=f"Em **anodo comum**, os pinos dos segmentos acesos vão a 0: a b c d e f g = {' '.join(niv)}.",
+                    porque="No anodo comum o LED liga quando o pino vai a nível baixo: cada saída sai invertida.",
+                    repare="O mesmo decodificador serve, com um inversor em cada saída.")
+            out["niveis"] = niv
+        if dg > 9:
+            letras = {10: "A", 11: "b", 12: "C", 13: "d", 14: "E", 15: "F"}
+            P.passo("10 a 15 viram letras", _grade([list(format(k, "04b")) + list(SEGMENTOS[k]) for k in range(10, 16)],
+                                                   list("DCBA") + list("abcdefg"),
+                                                   "10 a 15 em hexadecimal: " + " ".join(letras.values()),
+                                                   destaque_linhas={dg - 10}),
+                    chave="hexa", secao="3",
+                    feito=f"{dg} = {dg:04b} desenha a letra {letras[dg]}; as entradas 10 a 15 viram A, b, C, d, E, F.",
+                    porque="Num decodificador hexadecimal, 10 a 15 existem: essas linhas deixam de ser irrelevantes (X).",
+                    repare="b e d em minúscula, para não confundir com 8 e 0.")
+        else:
             P.passo("A tabela 0 a 9", _grade(tabela_7seg(9), list("DCBA") + list("abcdefg"),
                                              "BCD → 7 segmentos (1 = aceso)", destaque_linhas={dg}),
                     chave="tabela", secao="3", feito="A tabela completa do decodificador BCD → 7 segmentos.",
@@ -192,7 +228,6 @@ def _display(P, d, lista):
         P.passo("10 a 15 não existem em BCD", None, chave="irrelevantes", secao="3",
                 feito=f"As entradas {_lista(x)} nunca chegam: são **irrelevantes** (X).",
                 porque="Em BCD só existem os dígitos 0 a 9.", repare="Os X podem entrar nos grupos do mapa.")
-        from .kmap import karnaugh
         R = karnaugh(str(d.get("variaveis", "DCBA")), m, x)
         figm = R.figura(len(R.etapas))
         figm.suptitle(f"Mapa do segmento {seg}: os grupos escolhidos", fontsize=12)
@@ -202,6 +237,21 @@ def _display(P, d, lista):
                 porque="Os grupos podem usar os X; cada grupo vira um termo.",
                 repare="Sem os X, a expressão seria maior.")
         out["resultado"] = str(R.expressao)
+        from .expr import literais
+        R0 = karnaugh(str(d.get("variaveis", "DCBA")), m, [])
+        l1, l0 = literais(R.expressao), literais(R0.expressao)
+        fig0 = R0.figura(len(R0.etapas))
+        fig0.suptitle(f"Mapa do segmento {seg} sem os X: 10 a 15 valendo 0", fontsize=12)
+        P.passo("Sem os X", fig0, chave="sem_x", secao="3",
+                feito=f"Tratando 10 a 15 como 0: {seg} = {R0.expressao} ({l0} letras, contra {l1} com os X).",
+                porque="Sem os **irrelevantes**, os grupos não podem crescer sobre as casas 10 a 15.",
+                repare="Os X não mudam o que o display mostra de 0 a 9; só deixam o circuito menor." if l0 > l1 else
+                       "Aqui os X não reduziram a expressão.")
+        P.passo("Em anodo comum", None, chave="anodo", secao="3",
+                resultado=f"{seg} = {R.expressao} (catodo comum); ({R.expressao})' no pino (anodo comum)",
+                feito=f"Em **anodo comum**, o pino do segmento {seg} recebe o inverso: ({R.expressao})'.",
+                porque="No anodo comum o segmento acende com 0: o mesmo circuito, com um inversor na saída.",
+                repare="A equação do segmento não muda; muda só o nível que acende.")
     elif "digito" in d:
         P.passo("A resposta", None, chave="final", secao="3", resultado=f"dígito {int(d['digito']):X}: acendem "
                                                                          f"{_lista(list(out['resultado']))}",
@@ -325,6 +375,14 @@ def _gerador(P, d, lista):
                        f"{vs[-1]}; se é o contrário, {vs[-1]}'.",
                 repare=f"Um mux {2 ** (n - 1)}→1 e, no máximo, um inversor.")
         out["resultado"] = ", ".join(r.resultado)
+        rd = mux_gerador(ms, n, list(vs), xs, metodo="direto")
+        P.passo("E pelo método direto?", None, chave="direto", secao="6",
+                corpo_html=tabela_html([f"D{j}" for j in range(2 ** n)], [list(map(str, rd.resultado))], {}),
+                feito=f"No **método direto**, todas as {n} variáveis vão na seleção de um mux {2 ** n}→1 e cada D_i "
+                      f"recebe 0 ou 1, a coluna da tabela: D = {''.join(map(str, rd.resultado))}.",
+                porque=f"O direto não pede inversor, mas o mux tem o dobro de entradas ({2 ** n} contra "
+                       f"{2 ** (n - 1)}).",
+                repare="O resíduo troca metade do mux por, no máximo, um inversor.")
     P.passo("Conferir todas as linhas", None, chave="conferir", secao="6",
             resultado="entradas: " + out["resultado"],
             feito=f"Simulamos o mux nas {2 ** n} combinações: ele reproduz a função em todas.",
@@ -522,9 +580,17 @@ def _campos(R):
     d = R["dados"]
     t = R["tipo"]
     if t == "decodificador":
-        return [("bloco", "decodificador"), ("entradas", str(d.get("entrada", ""))), ("selecao_ou_B", "")]
+        return [("bloco", "decodificador_ativo_0" if d.get("ativo_baixo") else "decodificador"),
+                ("entradas", str(d.get("entrada", ""))), ("selecao_ou_B", str(d.get("enable", "")))]
+    if t == "funcoes":
+        return [("bloco", "decodificador_funcoes"),
+                ("entradas", "; ".join(f"{k} = {', '.join(map(str, v))}" for k, v in d["funcoes"].items())),
+                ("selecao_ou_B", str(d.get("n", 3)))]
+    if t == "display7" and d.get("segmento") and "digito" not in d:
+        return [("bloco", "display7_segmento"), ("entradas", d["segmento"]), ("selecao_ou_B", "")]
     if t == "display7":
-        return [("bloco", "display7"), ("entradas", str(d.get("digito", 5))), ("selecao_ou_B", "")]
+        return [("bloco", "display7_anodo" if d.get("anodo_comum") else "display7"),
+                ("entradas", str(d.get("digito", 5))), ("selecao_ou_B", "")]
     if t == "codificador":
         return [("bloco", "codificador"), ("entradas", d["entradas"]), ("selecao_ou_B", "")]
     if t == "mux":
@@ -559,10 +625,24 @@ def resolver_blocos(exemplos, item, ia=True):
 def _dados_meu(bloco, e, s):
     b = str(bloco).strip().lower()
     e, s = str(e or "").strip(), str(s or "").strip()
-    if b == "decodificador":
-        return {"bloco": b, "n": len(e), "entrada": e}
-    if b == "display7":
-        return {"bloco": b, "digito": int(e, 16)}
+    if b in ("decodificador", "decodificador_ativo_0"):
+        if not e or set(e) - {"0", "1"}:
+            raise ErroAluno("Para o decodificador, escreva os bits da entrada (ex.: 101).")
+        d = {"bloco": "decodificador", "n": len(e), "entrada": e, "ativo_baixo": b.endswith("_0")}
+        if s:
+            if s not in ("0", "1"):
+                raise ErroAluno("A habilitação EN vale 0 (desligado) ou 1 (ligado); deixe vazio para EN = 1.")
+            d["enable"] = int(s)
+        return d
+    if b == "decodificador_funcoes":
+        return _ler_funcoes(e, s)
+    if b in ("display7", "display7_anodo"):
+        return {"bloco": "display7", "digito": ler_digito(e), "anodo_comum": b.endswith("anodo")}
+    if b == "display7_segmento":
+        seg = e.strip().lower()
+        if seg not in list("abcdefg"):
+            raise ErroAluno("Para a equação de um segmento, escreva a letra dele, de a a g.")
+        return {"bloco": "display7", "display7": True, "segmento": seg, "variaveis": "DCBA"}
     if b == "codificador":
         return {"bloco": b, "entradas": e}
     if b == "mux":
@@ -585,6 +665,49 @@ def _dados_meu(bloco, e, s):
     if b == "somador":
         return {"bloco": b, "a": e, "b": s, "cin": 0}
     raise ErroAluno(f"Não conheço o bloco '{bloco}'. Use um de: {', '.join(BLOCOS)}.")
+
+
+def ler_digito(e):
+    """O dígito do display: decimal de 0 a 15 (12 = doze, como na aula 14), hexadecimal com letra (C, b) ou com
+    prefixo (0xC), ou os 4 bits D C B A (1100)."""
+    t = str(e).strip().replace(" ", "")
+    tl = t.lower()
+    try:
+        if tl.startswith("0x"):
+            v = int(tl[2:], 16)
+        elif len(t) == 4 and set(t) <= {"0", "1"}:
+            v = int(t, 2)
+        elif t.isdigit():
+            v = int(t)
+        elif len(t) == 1 and tl in "abcdef":
+            v = int(tl, 16)
+        else:
+            raise ValueError
+    except ValueError:
+        raise ErroAluno(f"Não li '{e}' como dígito: use 0 a 15 em decimal (12), uma letra de A a F (C) ou 0xC.") from None
+    if not 0 <= v <= 15:
+        raise ErroAluno(f"O display mostra de 0 a 15 (0 a F); {v} não cabe em 4 bits.")
+    return v
+
+
+def _ler_funcoes(e, s):
+    """'F = 0, 3, 5' ou 'M = 3, 5, 6, 7; U = 0, 7' (ou só '0, 3, 5', que vira F)."""
+    fun = {}
+    for k, parte in enumerate(x for x in re.split(r"[;\n]", e) if x.strip()):
+        nome, _, lista = parte.rpartition("=")
+        nome = nome.strip() or ("F" if k == 0 else f"F{k + 1}")
+        try:
+            fun[nome] = sorted({int(x) for x in re.split(r"[,\s]+", lista.strip()) if x})
+        except ValueError:
+            raise ErroAluno("Escreva os mintermos de cada função assim: F = 0, 3, 5 (várias: M = 3, 5; U = 0, 7).") \
+                from None
+    if not fun or not all(fun.values()):
+        raise ErroAluno("Escreva os mintermos de cada função assim: F = 0, 3, 5.")
+    maior = max(max(v) for v in fun.values())
+    n = int(s) if s.isdigit() else max(2, maior.bit_length())
+    if maior >= 2 ** n:
+        raise ErroAluno(f"Com {n} variáveis os mintermos vão de 0 a {2 ** n - 1}; {maior} não cabe.")
+    return {"bloco": "decodificador", "n": n, "variaveis": "ABCDE"[:n], "funcoes": fun}
 
 
 def meu_blocos(bloco="mux", entradas="", selecao_ou_B="", ia=True, exemplos=None):
@@ -613,7 +736,7 @@ def conferir_blocos(atual, resposta):
     R = atual["R"]
     t = R["tipo"]
     qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
-    formato = {"decodificador": "a saída ativa (Y5)", "codificador": "o código (101)", "mux": "o valor de Y (0 ou 1)",
+    formato = {"decodificador": "a saída ativa (Y5), «nenhuma» (com EN = 0) ou as saídas Y0 a Y7 em bits (11111011)", "codificador": "o código (101)", "mux": "o valor de Y (0 ou 1)",
                "mux_gerador": "as entradas D0, D1, ... separadas por vírgula (C, C', 0, 1)",
                "demux": "a saída que recebe o dado (Y2)", "comparador": "A>B, A=B ou A<B",
                "somador": "o vai-um final seguido da soma (10010)", "somador_subtrator": "os bits do resultado",
@@ -625,6 +748,12 @@ def conferir_blocos(atual, resposta):
               "info", "Como usar:")
         return None
     g = str(R.get("resultado", ""))
+    if t == "decodificador" and set(r.replace(" ", "")) <= {"0", "1"} and len(r.replace(" ", "")) > 1:
+        ok = r.replace(" ", "") == R["saidas"]
+        return veredito(ok, f"As saídas Y0 a Y{len(R['saidas']) - 1} são {R['saidas']}."
+                        + ("" if ok else " Escreva da Y0 para a última; ativa em 0 quando há a bolinha."))
+    if t == "decodificador" and r.lower().startswith("nenhum"):
+        r = "nenhuma"
     if t in ("decodificador", "demux", "comparador", "mux"):
         ok = r.replace(" ", "").upper() == g.replace(" ", "").upper()
         return veredito(ok, f"A resposta é {g}." + ("" if ok else " Volte ao passo em que a resposta aparece em laranja."))

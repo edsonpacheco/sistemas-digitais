@@ -24,7 +24,7 @@ TEMA = "Latches e flip-flops: o circuito que lembra um bit"
 COTIDIANO = ("botão de partida de um motor, chamada da enfermaria, foto ao vivo do celular, eclusa do canal, botão do "
              "controle remoto, botão de desligar na tomada")
 CHAVES = ["enunciado", "tente", "inicio", "borda_<k>", "assincrona_<k>", "bordas_resto", "mudanca_<k>", "mudancas_resto",
-          "comparar", "caracteristica", "final"]
+          "comparar", "caracteristica", "excitacao", "final"]
 SECAO_CHAVE = {2: "mudanca_1", 3: "mudanca_1", 4: "mudanca_1", 5: "borda_1", 6: "borda_1", 7: "assincrona_1"}
 TIPOS = ["SR_NOR", "SR_NAND", "D_latch", "D", "JK", "T", "SR"]
 CAMPOS_MEU = [
@@ -33,6 +33,9 @@ CAMPOS_MEU = [
     ("entrada_2", "a 2ª entrada: R, R', EN (D_latch) ou K; vazio nos flip-flops D e T"),
     ("clock", "a onda do relógio (0101010101); VAZIO para dar as entradas com um valor por borda (J = 0011 são 4 "
               "bordas)"),
+    ("borda", "subida (o padrão) ou descida (a bolinha no clock); os latches não têm borda"),
+    ("PRE_CLR", "as entradas assíncronas, ativas em 0 como na aula 19: PRE = 1110111, CLR = 1111011 (ou só uma "
+                "delas); vazio = sem PRE e CLR"),
 ]
 TETO = 8
 
@@ -141,6 +144,20 @@ def _flipflop(P, d, lista, sinais, marcas, titulo, efeitos):
                     feito=f"A regra do {tu} em tabela: {EQUACAO_CARACTERISTICA[tu]}.",
                     porque="A **tabela característica** diz para onde Q vai com cada combinação das entradas.",
                     repare="A **tabela de excitação** responde a pergunta ao contrário: que entradas levam Q a Q+.")
+            from .sequencial import EXCITACAO
+            ex = EXCITACAO[tu]
+            vistas = {(Q[t - 1], Q[t]) for t in eds if t > 0 and None not in (Q[t - 1], Q[t])}
+            ordem = [(0, 0), (0, 1), (1, 0), (1, 1)]
+            nx = sum(str(v) == "X" for r in ex.values() for v in r.values())
+            P.passo("A tabela de excitação", None, chave="excitacao", secao="6",
+                    corpo_html=tabela_html(["Q", "Q+"] + list(ENTRADAS_FF[tu]),
+                                           [[q, q1] + [ex[(q, q1)][k] for k in ENTRADAS_FF[tu]] for q, q1 in ordem],
+                                           {i: "repare" for i, par in enumerate(ordem) if par in vistas}),
+                    feito=f"A pergunta ao contrário: para Q ir de um valor a outro, que entradas o {tu} precisa. "
+                          f"X = **irrelevante** (tanto faz 0 ou 1).",
+                    porque="É a tabela que se usa para projetar (contadores e máquinas de estados).",
+                    repare=f"O {tu} tem {('nenhum X' if not nx else _pl(nx, 'um X', f'{nx} X'))}"
+                           + ("; as linhas em laranja são as mudanças que aconteceram neste item." if vistas else "."))
     qb = [Q[t] for t in eds]
     res = f"{ef} depois de cada borda: " + ", ".join("?" if v is None else str(v) for v in qb)
     P.passo("O resultado", _fig_ff(sinais, eds, efeitos, titulo), chave="final", secao="6" if tu in ("JK", "T", "SR")
@@ -270,13 +287,18 @@ def objetivo_padrao(R):
 def _campos(R):
     d = R["dados"]
     e = dict(d.get("entradas", {}))
-    vals = list(e.values())
     tipo = str(d.get("tipo", ""))
     clock = "" if d.get("por_borda") else str(d.get("clock", ""))
     if d.get("por_borda"):     # volta ao formato "um valor por borda"
-        vals = ["".join(str(x)[::2]) for x in vals]
+        e = {k: "".join(str(x)[::2]) for k, x in e.items()}
+    asc = {k: e.pop(k) for k in ("PRE", "CLR") if k in e}
+    for k in ("PRE", "CLR"):
+        if k in d and k not in asc:
+            asc[k] = str(d[k])
+    vals = list(e.values())
     return [("tipo", tipo), ("entrada_1", str(vals[0]) if vals else ""),
-            ("entrada_2", str(vals[1]) if len(vals) > 1 else ""), ("clock", clock)]
+            ("entrada_2", str(vals[1]) if len(vals) > 1 else ""), ("clock", clock),
+            ("borda", str(d.get("borda", "subida"))), ("PRE_CLR", ", ".join(f"{k} = {v}" for k, v in asc.items()))]
 
 
 def resolver_latches(exemplos, item, ia=True):
@@ -294,7 +316,23 @@ def resolver_latches(exemplos, item, ia=True):
     return {"R": R, "exemplo": ex, "painel": P, "exemplos": exemplos}
 
 
-def meu_latches(tipo="JK", entrada_1="", entrada_2="", clock="", ia=True, exemplos=None):
+def _ler_assincronas(txt):
+    """'PRE = 1110111, CLR = 1111011', 'CLR = 11011' ou '1110111, 1111011' (PRE e depois CLR); ativas em 0."""
+    out = {}
+    partes = [x.strip() for x in re.split(r"[,;]", str(txt or "")) if x.strip()]
+    for k, p in enumerate(partes):
+        nome, _, v = p.rpartition("=")
+        nome = (nome.strip().upper().replace("'", "").replace("’", "") or ("PRE", "CLR")[min(k, 1)])
+        v = v.strip().replace(" ", "")
+        if nome not in ("PRE", "CLR") or not v or set(v) - {"0", "1"}:
+            raise ErroAluno("Escreva PRE e CLR como ondas de 0 e 1, ativas em 0: PRE = 1110111, CLR = 1111011 "
+                            "(ou só CLR = 11011).")
+        out[nome] = v
+    return out
+
+
+def meu_latches(tipo="JK", entrada_1="", entrada_2="", clock="", borda="subida", PRE_CLR="", ia=True,
+                exemplos=None):
     if not str(entrada_1 or "").strip():
         como_fazer_o_meu(CAMPOS_MEU, {"tipo": "JK", "entrada_1": "0011", "entrada_2": "0101", "clock": ""},
                          motivo="Preencha pelo menos entrada_1.")
@@ -311,11 +349,25 @@ def meu_latches(tipo="JK", entrada_1="", entrada_2="", clock="", ia=True, exempl
     d = {"tipo": t, "entradas": ent}
     if str(clock or "").strip():
         d["clock"] = str(clock).strip()
+    eh_ff = t in ("D", "JK", "T", "SR")
+    desce = str(borda or "subida").lower().startswith("desc")
+    asc = _ler_assincronas(PRE_CLR)
+    if asc and not eh_ff:
+        raise ErroAluno("PRE e CLR são entradas dos flip-flops (D, JK, T, SR); o latch não tem.")
+    if eh_ff:
+        d["borda"] = "descida" if desce else "subida"
+        if asc:
+            d["entradas"].update(asc)
+            d["ativas_em_0"] = list(asc)
+            if "Q0" not in d:
+                d["Q0"] = 0
     P, R = painel_latches(d, "✏️", "Seu problema", "os dados que você digitou",
-                          "Li " + ", ".join(f"{k} = {v}" for k, v in ent.items())
-                          + (f" e o clock {clock}." if clock else
-                             (" como um valor por borda (o notebook gera o clock)." if t in ("D", "JK", "T", "SR")
-                              else ".")))
+                          "Li " + ", ".join(f"{k} = {v}" for k, v in d["entradas"].items())
+                          + (f" e o clock {clock}" if clock else
+                             (" como um valor por borda (o notebook gera o clock)" if eh_ff else ""))
+                          + ((", com a borda de descida (a bolinha no clock)" if desce else ", na borda de subida")
+                             if eh_ff else "")
+                          + ("; PRE e CLR ativos em 0, sem esperar a borda." if asc else "."))
     P.objetivo = objetivo_padrao(R)
     apresentar(P, 1, ia, TEMA, COTIDIANO)
     return {"R": R, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}

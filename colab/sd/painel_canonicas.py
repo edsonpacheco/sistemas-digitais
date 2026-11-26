@@ -12,7 +12,7 @@ from __future__ import annotations
 from .painel import (passo_enunciado, Painel, apresentar, abrir, escolher, ler_funcao, eh_lista, rotulo_sem_codigo, como_fazer_o_meu,
                      exemplo_meu_funcao, tabela_html, _lista, _pl)
 
-__all__ = ["resolver_canonicas", "meu_canonicas", "conferir_canonicas", "painel_canonicas", "CHAVES", "SECAO_CHAVE",
+__all__ = ["resolver_canonicas", "meu_canonicas", "conferir_canonicas", "painel_canonicas", "erro_comum_canonicas", "CHAVES", "SECAO_CHAVE",
            "CAMPOS_MEU", "TEMA", "COTIDIANO"]
 
 TEMA = "Formas canônicas: escrever uma função direto da tabela-verdade, com mintermos (SOP) ou maxtermos (POS)"
@@ -172,29 +172,100 @@ def meu_canonicas(variaveis="", funcao="", irrelevantes="", ia=True, exemplos=No
     return {"C": C, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}
 
 
+def _indices(t):
+    import re
+    return sorted({int(x) for x in re.findall(r"\d+", t)})
+
+
+def _forma_de(e, vs):
+    """'SOP canônica', 'POS canônica', 'soma de produtos', 'produto de somas' ou 'outra'."""
+    from .expr import Or, And, eh_sop, eh_pos, variaveis, literais
+    n = len(vs)
+
+    def completo(t):
+        return len(variaveis(t)) == n and literais(t) == n
+    if eh_sop(e):
+        termos = list(e.filhos) if isinstance(e, Or) else [e]
+        return "SOP canônica" if all(completo(t) for t in termos) else "soma de produtos"
+    if eh_pos(e):
+        fatores = list(e.filhos) if isinstance(e, And) else [e]
+        return "POS canônica" if all(completo(t) for t in fatores) else "produto de somas"
+    return "outra"
+
+
 def conferir_canonicas(atual, resposta):
+    """Aceita: a soma de mintermos ou o produto de maxtermos escritos (A'BC + ..., (A + B + C')(...)), qualquer SOP
+    ou POS, ou a notação curta Σm(1, 3, 5) / ΠM(0, 2, 4) (também m(...) e M(...)). Compara pela tabela-verdade e diz em
+    que forma a resposta está."""
+    import re
     from .cenario import caixa
     from .tabela import conferir
-    from .expr import como_expr, variaveis, literais, Or
+    from .expr import como_expr, nomes_de_exibicao
     if not atual or "C" not in atual:
         caixa("Primeiro escolha um item na caixa da célula «Resolução passo a passo» (ou resolva o seu problema na "
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
     C = atual["C"]
     qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
-    if not str(resposta or "").strip():
-        caixa(f"Escreva no papel a soma de mintermos do item {qual}, digite no campo minha_resposta (por exemplo: "
-              f"A'BC + AB'C + ABC' + ABC) e aperte ▶. O programa diz se é a mesma função e se está na forma "
-              f"canônica.", "info", "Como usar:")
+    t = str(resposta or "").strip()
+    if not t:
+        caixa(f"Escreva a resposta do item {qual} e aperte ▶. Vale a soma de mintermos (A'BC + AB'C + ...), o "
+              f"produto de maxtermos ((A + B + C)(A + B' + C)...), a notação curta Σm(3, 5, 6, 7) ou ΠM(0, 1, 2, 4) "
+              f"(também m(...) e M(...)), ou qualquer soma de produtos ou produto de somas. O programa diz se é a mesma "
+              f"função e em que forma ela está.", "info", "Como usar:")
         return None
-    r = conferir(resposta, C.mintermos, variaveis=C.variaveis, irrelevantes=C.irrelevantes)
+    m = re.fullmatch(r"\s*(?:[Σ∑]\s*m|m)\s*\(([\d\s,;]*)\)\s*(?:\+\s*d\s*\(([\d\s,;]*)\))?\s*", t)
+    M = re.fullmatch(r"\s*(?:[ΠΠ∏]\s*M|M)\s*\(([\d\s,;]*)\)\s*(?:[·*.]?\s*D\s*\(([\d\s,;]*)\))?\s*", t)
+    if m or M:
+        dados = _indices((m or M).group(1))
+        certo = C.mintermos if m else C.maxtermos
+        nome = "mintermos (Σm)" if m else "maxtermos (ΠM)"
+        faltam = [i for i in certo if i not in dados]
+        sobram = [i for i in dados if i not in certo]
+        if not faltam and not sobram:
+            caixa(f"Os {nome} conferem: {C.sigma if m else C.pi}.", "ok", "✔ Certo.")
+            return True
+        partes = []
+        if faltam:
+            partes.append(f"faltam as linhas {', '.join(map(str, faltam))}")
+        if sobram:
+            partes.append(f"sobram as linhas {', '.join(map(str, sobram))}"
+                          + (" (as irrelevantes não entram)" if set(sobram) & set(C.irrelevantes) else ""))
+        dica = ("Lembre: os mintermos são as linhas em que a saída vale 1." if m else
+                "Lembre: os maxtermos são as linhas em que a saída vale 0.")
+        caixa(f"Os {nome} não conferem: " + "; ".join(partes) + f". {dica}", "erro", "✘ Ainda não.")
+        return False
+    with nomes_de_exibicao({}):
+        r = conferir(t, C.mintermos, variaveis=C.variaveis, irrelevantes=C.irrelevantes)
     try:
-        e = como_expr(resposta)
-        termos = list(e.filhos) if isinstance(e, Or) else [e]
-        falt = [str(t) for t in termos if len(variaveis(t)) < len(C.variaveis) or literais(t) != len(C.variaveis)]
-        if falt:
-            caixa(f"Não está na forma canônica: as parcelas {', '.join(falt)} não têm todas as letras "
-                  f"({''.join(C.variaveis)}) exatamente uma vez.", "aviso")
+        forma = _forma_de(como_expr(t), C.variaveis)
     except Exception:
-        pass
+        return r
+    if r.certo:
+        msg = {"SOP canônica": "Está na forma de **soma de produtos canônica** (todas as letras em cada parcela).",
+               "POS canônica": "Está na forma de **produto de somas canônico** (todas as letras em cada fator).",
+               "soma de produtos": "É uma soma de produtos, mas **não canônica**: alguma parcela não tem todas as "
+                                   f"letras ({''.join(C.variaveis)}).",
+               "produto de somas": "É um produto de somas, mas **não canônico**: algum fator não tem todas as letras "
+                                   f"({''.join(C.variaveis)}).",
+               "outra": "A função está certa, mas a expressão não é soma de produtos nem produto de somas."}[forma]
+        caixa(msg.replace("**", ""), "ok" if "canônic" in forma else "aviso", "Forma:")
     return r
+
+
+def erro_comum_canonicas(atual=None):
+    """O erro comum do maxtermo, com uma linha do item escolhido: escrever o maxtermo com a regra do mintermo."""
+    from .canonicas import maxtermo
+    from .expr import Var, Not, Or
+    from .tabela import conferir
+    from .cenario import caixa
+    C = (atual or {}).get("C")
+    vs = C.variaveis if C else list("ABC")
+    i = C.maxtermos[0] if C and C.maxtermos else 5
+    n = len(vs)
+    bits = format(i, f"0{n}b")
+    errado = Or(*[Var(v) if b == "1" else Not(Var(v)) for v, b in zip(vs, bits)])   # a regra do mintermo, trocada
+    certo = maxtermo(i, vs)
+    caixa(f"Linha {i} ({bits}): o maxtermo certo é {certo}; com a regra do mintermo sai {errado}. Veja onde discordam:",
+          "info", "O erro, com uma linha do item escolhido:")
+    return conferir(errado, certo, variaveis=vs)

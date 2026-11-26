@@ -194,6 +194,26 @@ def painel_quine(Q, codigo="", titulo="", origem="", contexto="", lista=False):
                    + (" (nas linhas X ela vale o que for mais simples)." if Q.irrelevantes else "."),
             repare="O mapa de Karnaugh chega aos mesmos grupos: os dois métodos procuram vizinhos que diferem em um bit.",
             alt=f"Mapa e circuito de {Q.saida} = {f(Q.expressao)}")
+    from .quine import coberturas_minimas
+    from .expr import Or, Const
+    sols = coberturas_minimas(Q.primos, Q.mintermos, Q.essenciais)
+    if len(sols) > 1:
+        figs_a, marcas_a = [], []
+        for k, sol in enumerate(sols[:3], 1):
+            ts = [Q.termo(c) for c in sol]
+            e = Const(0) if not ts else (ts[0] if len(ts) == 1 else Or(*ts))
+            mp = _mapa_primos(Q, sol, cores, f"resposta {k}: {Q.saida} = {f(e)}")
+            if mp is not None:
+                figs_a.append(mp)
+            marcas_a.append((CORES_GRUPO[(k - 1) % len(CORES_GRUPO)], f"{Q.saida} = {f(e)}", f"resposta {k}", ""))
+        P.passo("Outras coberturas igualmente boas", figs_a or None, chave="alternativas", secao="7",
+                feito=f"Esta função tem **{len(sols)}** respostas mínimas" + (" (mostramos 3)" if len(sols) > 3 else "")
+                      + f", todas com {Q.custo[0]} termos e {Q.custo[1]} letras.",
+                marcas=marcas_a,
+                porque="Na tabela de cobertura, mais de uma escolha de primos cobre as colunas que faltavam com o mesmo "
+                       "custo (o método de Petrick encontra todas).",
+                repare="Qualquer uma delas está certa; a célula **Confira a sua resposta** aceita todas.",
+                alt="Mapas com as respostas mínimas de mesmo custo")
     opc = ["1", "2", "3", "4", "5", "6 ou mais"]
     P.aposta("quantos implicantes primos esta função tem?", opc, certo=len(Q.primos), revela_em=P.indice("primos"))
     return P

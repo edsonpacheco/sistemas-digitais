@@ -11,6 +11,8 @@ assíncrono (divisores em fila), módulo N (zerar ao chegar em N), estados falso
 """
 from __future__ import annotations
 
+import re
+
 from .painel import (Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_codigo, como_fazer_o_meu, tabela_html,
                      _lista, _pl)
 from .cenario import ErroAluno
@@ -23,13 +25,20 @@ COTIDIANO = "fila do pão, foto de grupo, rodízio de tarefas da república, hod
 CHAVES = ["inicio", "tente", "borda_<k>", "bordas_resto", "leitura", "final", "fila", "pulso_<k>", "pulsos_resto",
           "reset", "atraso", "frequencias", "cascata"]
 SECAO_CHAVE = {2: "borda_1", 3: "borda_1", 4: "fila", 5: "reset", 6: "atraso"}
-TIPOS = ["SIPO", "SISO", "PISO", "PIPO", "anel", "Johnson", "contador assíncrono", "contador assíncrono decrescente"]
+TIPOS = ["SIPO", "SISO", "PISO", "PIPO", "74194", "anel", "Johnson", "contador assíncrono",
+         "contador assíncrono decrescente"]
+TETO_PULSOS = 256
 CAMPOS_MEU = [
     ("tipo", "um de: " + ", ".join(TIPOS)),
     ("bits", "quantos flip-flops (ex.: 4)"),
     ("dados", "SIPO e SISO: os bits da entrada série, o primeiro que entra à esquerda (1011); PISO e PIPO: a palavra "
-              "a carregar, P3...P0 (1101); anel e Johnson: o estado inicial Q0...Q3 (1000); contador: o módulo N "
-              "(10), ou vazio para contar até 2^bits"),
+              "a carregar, P3...P0 (1101); em todos, se quiser, o estado inicial (1011; inicial = 1000), no PISO "
+              "quantos deslocamentos depois da carga (1101; deslocamentos = 3; vazio = um por bit) e no PIPO as "
+              "palavras e o LOAD de cada borda (1011, 0110; load = 10); 74194: os modos S1 S0 de cada borda (01, 01, 10, 11, 00) e, se quiser, "
+              "inicial, SR, SL e carga (modos = 01, 01, 10, 11, 00; inicial = 1011; SR = 01001; SL = 00101; carga = "
+              "0110); anel e Johnson: o estado inicial Q0...Q3 (1000); contador: o módulo N (10; vazio = conta até "
+              "2^bits) e, se quiser, pulsos, inicial, tpd e clock (N = 10; pulsos = 37; inicial = 7; tpd = 10 ns; "
+              "clock = 8 MHz)"),
 ]
 TETO = 8
 
@@ -112,7 +121,7 @@ def _registrador(P, d, lista, sim):
                                                                    "".join(map(str, est[-1][::-1])),
                                                                    "0" * n, "1" * n}),
              certo="".join(map(str, est[-1])), revela_em=P.indice("final"))
-    return {"tipo": "registrador", "resultado": "".join(map(str, est[-1])), "nomes": nomes}
+    return {"tipo": "registrador", "resultado": "".join(map(str, est[-1])), "nomes": nomes, "estados": est}
 
 
 # ------------------------------------------------------------------------------------------ contadores
@@ -160,7 +169,8 @@ def _contador(P, d, lista, sim):
                 repare=(ps["porque"].split(". ", 1)[1] if ". " in ps["porque"] else "A faixa laranja é este pulso."))
     if len(r.resultado) > TETO:
         P.passo(f"Pulsos {TETO + 1} a {len(r.resultado)}", None, chave="pulsos_resto", secao="4",
-                corpo_html=tabela_html(r.cabecalho, r.tabela),
+                corpo_html=tabela_html(r.cabecalho, r.tabela if len(r.tabela) <= 40 else
+                                       r.tabela[:32] + [["..."] + [""] * (len(r.cabecalho) - 1)] + r.tabela[-4:]),
                 feito=f"Os pulsos {TETO + 1} a {len(r.resultado)} seguem a mesma regra: a contagem volta a 0 a cada "
                       f"{N} pulsos.",
                 porque="O contador repete o ciclo.", repare="A tabela tem a contagem depois de cada pulso.")
@@ -255,14 +265,45 @@ def _campos(R):
     t = str(d.get("tipo", "")).upper()
     if t in ("SIPO", "SISO") and (d.get("realimentacao") or d.get("realimenta")):
         tp = "Johnson" if "barr" in str(d.get("realimentacao", "")) or str(d.get("realimenta", "")).startswith("j") else "anel"
-        return [("tipo", tp), ("bits", str(d.get("bits", 4))), ("dados", str(d.get("inicial", "")))]
+        return [("tipo", tp), ("bits", str(d.get("bits", 4))),
+                ("dados", str(d.get("inicial", "")) + (f"; pulsos = {d['pulsos']}" if d.get("pulsos") else ""))]
+    nb = int(d.get("bits", 4))
+    ini = str(d.get("inicial", "0" * nb))
+    so_ini = f"; inicial = {ini}" if ini.strip("0") else ""
     if t in ("SIPO", "SISO"):
-        return [("tipo", t), ("bits", str(d.get("bits", 4))), ("dados", str(d.get("entrada_serie", "")))]
-    if t in ("PISO", "PIPO"):
-        return [("tipo", t), ("bits", str(d.get("bits", 4))), ("dados", str(d.get("carga", "")))]
+        return [("tipo", t), ("bits", str(nb)), ("dados", str(d.get("entrada_serie", "")) + so_ini)]
+    if t == "PISO":
+        k = max(0, len(d.get("sh_ld", [])) - 1)
+        return [("tipo", t), ("bits", str(nb)),
+                ("dados", str(d.get("carga", "")) + (f"; deslocamentos = {k}" if k != nb else ""))]
+    if t == "PIPO":
+        return [("tipo", t), ("bits", str(nb)),
+                ("dados", ", ".join(map(str, d.get("entradas", [])))
+                 + f"; load = {''.join(map(str, d.get('load', [])))}" + so_ini)]
+    if t == "UNIVERSAL":
+        txt = f"modos = {', '.join(d['modos'])}; inicial = {d.get('inicial', '0000')}"
+        for k in ("SR", "SL"):
+            if d.get(k):
+                txt += f"; {k} = {''.join(map(str, d[k]))}"
+        if d.get("carga"):
+            txt += f"; carga = {d['carga']}"
+        return [("tipo", "74194"), ("bits", str(d.get("bits", 4))), ("dados", txt)]
     if t == "CONT_ASSINC":
-        return [("tipo", "contador assíncrono" + (" decrescente" if d.get("decrescente") else "")),
-                ("bits", str(d.get("bits", 4))), ("dados", str(d.get("modulo", "")))]
+        nb = int(d.get("bits", 4))
+        N = int(d.get("modulo") or 2 ** nb)
+        dec = bool(d.get("decrescente")) or str(d.get("sentido", "")).startswith("decr")
+        partes = [f"N = {N}", f"pulsos = {int(d.get('pulsos', 2 * N))}"]
+        if d.get("inicial"):
+            partes.append(f"inicial = {int(d['inicial'])}")
+        if d.get("tpd_ns"):
+            partes.append(f"tpd = {d['tpd_ns']:g} ns" if isinstance(d["tpd_ns"], float) else f"tpd = {d['tpd_ns']} ns")
+        f = d.get("f_clock_hz") or d.get("freq_hz")
+        if f:
+            f = float(f)
+            partes.append(f"clock = {f / 1e6:g} MHz" if f >= 1e6 else f"clock = {f / 1e3:g} kHz" if f >= 1e3 else
+                          f"clock = {f:g} Hz")
+        return [("tipo", "contador assíncrono" + (" decrescente" if dec else "")), ("bits", str(nb)),
+                ("dados", "; ".join(partes))]
     return [("tipo", "SIPO"), ("bits", "4"), ("dados", "1011")]
 
 
@@ -279,28 +320,108 @@ def resolver_registradores(exemplos, item, ia=True):
     return {"R": R, "exemplo": ex, "painel": P, "exemplos": exemplos}
 
 
+def _chaves(texto):
+    """'a = 1; b = 2, 3' -> ({'a': '1', 'b': '2, 3'}, posicionais). Separa por ';'; sem '=', é posicional."""
+    kv, pos = {}, []
+    for parte in [x.strip() for x in re.split(r";", str(texto or "")) if x.strip()]:
+        if "=" in parte:
+            k, _, v = parte.partition("=")
+            kv[k.strip().lower()] = v.strip()
+        else:
+            pos.append(parte)
+    return kv, pos
+
+
+def _bits_lista(v, nome):
+    t = re.sub(r"[\s,]", "", str(v))
+    if not t or set(t) - {"0", "1"}:
+        raise ErroAluno(f"{nome}: escreva só 0 e 1 (ex.: 01001).")
+    return [int(c) for c in t]
+
+
+def _dados_194(n, texto):
+    kv, pos = _chaves(texto)
+    modos_txt = kv.get("modos") or (pos[0] if pos else "")
+    modos = re.findall(r"[01]{2}", modos_txt.replace(" ", ",")) if modos_txt else []
+    if not modos:
+        raise ErroAluno("No 74194, escreva os modos S1 S0 de cada borda: 01, 01, 10, 11, 00 (00 mantém, 01 desloca "
+                        "de QA para QD com SR, 10 desloca de QD para QA com SL, 11 carrega).")
+    k = len(modos)
+    ini = kv.get("inicial", "0" * n).replace(" ", "")
+    car = kv.get("carga", "0" * n).replace(" ", "")
+    if len(ini) != n or len(car) != n or set(ini + car) - {"0", "1"}:
+        raise ErroAluno(f"inicial e carga têm {n} bits, na ordem QA QB QC QD (ex.: 1011).")
+    sr = _bits_lista(kv["sr"], "SR") if "sr" in kv else [0] * k
+    sl = _bits_lista(kv["sl"], "SL") if "sl" in kv else [0] * k
+    sr, sl = (sr + [sr[-1]] * k)[:k], (sl + [sl[-1]] * k)[:k]
+    return {"tipo": "universal", "bits": n, "inicial": ini, "modos": modos, "SR": sr, "SL": sl, "carga": car}
+
+
+def _dados_contador(n, texto, dec):
+    kv, pos = _chaves(texto.replace(",", ";"))
+    num = lambda x: float(re.sub(r"[^\d.]", "", x) or 0)
+    N = int(num(kv.get("n", kv.get("modulo", pos[0] if pos else ""))) or 2 ** n)
+    if not 2 <= N <= 2 ** n:
+        raise ErroAluno(f"Com {n} flip-flops o módulo N vai de 2 a {2 ** n}.")
+    pulsos = int(num(kv["pulsos"])) if "pulsos" in kv else (int(num(pos[1])) if len(pos) > 1 else min(2 * N, 32))
+    if not 1 <= pulsos <= TETO_PULSOS:
+        raise ErroAluno(f"Os pulsos vão de 1 a {TETO_PULSOS}.")
+    d = {"tipo": "cont_assinc", "bits": n, "modulo": N, "pulsos": pulsos, "tpd": 1, "decrescente": dec}
+    if "inicial" in kv:
+        ini = int(num(kv["inicial"]))
+        if not 0 <= ini < N:
+            raise ErroAluno(f"O estado inicial vai de 0 a {N - 1}.")
+        d["inicial"] = ini
+    if "tpd" in kv and num(kv["tpd"]):
+        d["tpd_ns"] = num(kv["tpd"])
+    if "clock" in kv and num(kv["clock"]):
+        mult = {"k": 1e3, "m": 1e6, "g": 1e9}.get(kv["clock"].lower().replace(" ", "").rstrip("hz")[-1:], 1)
+        d["f_clock_hz"] = num(kv["clock"]) * mult
+    return d
+
+
 def _dados_meu(tipo, bits, dados):
     t = str(tipo).strip()
     n = int(str(bits).strip() or 4)
-    v = str(dados or "").replace(" ", "")
-    if t in ("SIPO", "SISO"):
-        return {"tipo": t, "bits": n, "inicial": "0" * n, "entrada_serie": v}
-    if t == "PISO":
-        return {"tipo": t, "bits": n, "carga": v.rjust(n, "0"), "sh_ld": [0] + [1] * n, "entrada_serie": "0" * (n + 1)}
-    if t == "PIPO":
-        return {"tipo": t, "bits": n, "inicial": "0" * n, "load": [1, 0], "entradas": [v.rjust(n, "0"), "0" * n]}
-    if t in ("anel", "Johnson"):
-        return {"tipo": "SIPO", "bits": n, "inicial": (v or ("1" + "0" * (n - 1) if t == "anel" else "0" * n)).ljust(n, "0"),
-                "realimenta": t.lower()}
+    if t == "74194":
+        return _dados_194(n, dados)
     if t.startswith("contador"):
-        N = int(v) if v else 2 ** n
-        dec = "decrescente" in t
-        return {"tipo": "cont_assinc", "bits": n, "modulo": N, "pulsos": min(2 * N, 32), "tpd": 1, "decrescente": dec}
+        return _dados_contador(n, str(dados or ""), "decrescente" in t)
+    kv, pos = _chaves(dados)
+    v = (pos[0] if pos else "").replace(" ", "")
+    ini = kv.get("inicial", "").replace(" ", "")
+    if ini and (len(ini) != n or set(ini) - {"0", "1"}):
+        raise ErroAluno(f"O estado inicial tem {n} bits, na ordem Q0...Q{n - 1} (ex.: {'1' + '0' * (n - 1)}).")
+    if t in ("SIPO", "SISO"):
+        return {"tipo": t, "bits": n, "inicial": ini or "0" * n, "entrada_serie": v}
+    if t == "PISO":
+        k = int(kv.get("deslocamentos", n))
+        return {"tipo": t, "bits": n, "carga": v.rjust(n, "0"), "sh_ld": [0] + [1] * k, "entrada_serie": "0" * (k + 1)}
+    if t == "PIPO":
+        palavras = [x for x in re.split(r"[,\s]+", (pos[0] if pos else "")) if x]
+        load = _bits_lista(kv["load"], "load") if "load" in kv else [1] + [0] * max(1, len(palavras) - 1)
+        palavras = [x.rjust(n, "0") for x in palavras] or ["0" * n]
+        m = max(len(load), len(palavras))
+        palavras += ["0" * n] * (m - len(palavras))
+        load += [0] * (m - len(load))
+        return {"tipo": t, "bits": n, "inicial": ini or "0" * n, "load": load, "entradas": palavras}
+    if t in ("anel", "Johnson"):
+        d = {"tipo": "SIPO", "bits": n, "inicial": (v or ("1" + "0" * (n - 1) if t == "anel" else "0" * n)).ljust(n, "0"),
+             "realimenta": t.lower()}
+        if "pulsos" in kv:
+            d["pulsos"] = int(kv["pulsos"])
+        return d
     raise ErroAluno(f"Não conheço o tipo '{tipo}'. Use um de: {', '.join(TIPOS)}.")
 
 
 def meu_registradores(tipo="SIPO", bits="4", dados="", ia=True, exemplos=None):
     if not str(dados or "").strip() and not str(tipo).startswith(("contador", "anel", "Johnson")):
+        if str(tipo).strip() == "74194":
+            como_fazer_o_meu(CAMPOS_MEU, {"tipo": "74194", "bits": "4",
+                                          "dados": "modos = 01, 01, 10, 11, 00; inicial = 1011; SR = 01001; "
+                                                   "SL = 00101; carga = 0110"},
+                             motivo="Preencha o campo dados com os modos de cada borda.")
+            return None
         como_fazer_o_meu(CAMPOS_MEU, {"tipo": "SIPO", "bits": "4", "dados": "1011"},
                          motivo="Preencha o campo dados.")
         return None
@@ -328,10 +449,22 @@ def conferir_registradores(atual, resposta):
     r = str(resposta or "").strip()
     if not r:
         caixa(f"Para o item {qual}, digite a palavra final na ordem {' '.join(R.get('nomes', ['Q0', 'Q1', 'Q2', 'Q3']))} "
-              f"(ex.: 1101) ou, num contador, a contagem depois de cada pulso (1, 2, 3, 0). Depois aperte ▶.",
+              f"(ex.: 1101), o estado depois de cada borda (0100, 0010, 0001), a saída série borda a borda (1, 1, 0, "
+              f"1) ou, num contador, a contagem depois de cada pulso (1, 2, 3, 0). Depois aperte ▶.",
               "info", "Como usar:")
         return None
     if R["tipo"] == "registrador":
+        toks = [x for x in re.split(r"[,;\s]+", r) if x]
+        if len(toks) > 1:
+            n = len(R["resultado"])
+            if all(len(x) == 1 for x in toks):       # um bit por borda: a saída série (a última da fila)
+                return conferir_sequencia([int(x) for x in toks], [int(e[-1]) for e in R["estados"][1:]],
+                                          f"a saída série ({R['nomes'][-1]}) borda a borda")
+            if all(len(x) == n for x in toks):       # o estado depois de cada borda
+                return conferir_sequencia(toks, ["".join(map(str, e)) for e in R["estados"][1:]],
+                                          f"a tabela borda a borda ({' '.join(R['nomes'])})")
+            return veredito(False, f"Escreva o estado depois de cada borda com {n} bits ({', '.join(['0100'] * 2)}...) "
+                                   "ou um bit por borda para a saída série (1, 1, 0, 1).")
         return conferir_bits(r.replace(" ", ""), R["resultado"], "a palavra final")
     if "," in r:
         return conferir_sequencia(r, R["contagem"], "a contagem")
