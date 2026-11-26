@@ -43,7 +43,7 @@ def caixa(texto, tipo="info", titulo=None):
     cores = {"info": "#1f5fa8", "ok": "#0a7a2f", "erro": "#b00020", "aviso": "#b26b00"}
     cor = cores.get(tipo, "#1f5fa8")
     t = f"<b style='color:{cor}'>{_html.escape(titulo)}</b> " if titulo else ""
-    mostrar_html(f"<div style='border-left:6px solid {cor};background:#f7f9fc;padding:8px 12px;margin:6px 0'>"
+    mostrar_html(f"<div style='border-left:6px solid {cor};background:#f7f9fc;color:#1b1b1b;padding:8px 12px;margin:6px 0'>"
                  f"{t}{_html.escape(texto).replace(chr(10), '<br>')}</div>", (titulo + " " if titulo else "") + texto)
 
 
@@ -230,8 +230,20 @@ def aposta(pergunta, apostou, certo):
               f"intuição e a conta se separaram.", "aviso", "Aposta:")
 
 
-def saida_do_exemplo(vs, pedido="", dados=None):
+def saida_do_exemplo(vs, pedido="", dados=None, textos=()):
+    """textos: o enunciado e o contexto do item. Sem campo "saida", procura neles "Y = ..." com uma letra que não é
+    entrada (ex.: "o alarme toca quando...: Y = PT + AM'"), para o painel usar o mesmo nome do slide."""
     pref = str(pedido or "").strip() or str((dados or {}).get("saida") or "").strip()
+    if not pref:
+        import re as _re
+        usados = {str(v) for v in (vs or [])}
+        for t in textos or ():
+            for m in _re.finditer(r"(?<![A-Za-z'(])([A-Z])\s*=\s*(?=[A-Z(Σ∑])", str(t or "")):
+                if m.group(1) not in usados:
+                    pref = m.group(1)
+                    break
+            if pref:
+                break
     nome = nome_saida(vs, pref or None)
     if pref and nome != pref:
         caixa(f"'{pref}' já é o nome de uma entrada; para não confundir, a saída vai se chamar {nome}.", "aviso")

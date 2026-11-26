@@ -23,7 +23,7 @@ Linhas na ordem binária: a primeira variável é o bit mais significativo.
 """
 from __future__ import annotations
 
-from .expr import Expr, como_expr, vetor, variaveis as _vars_de, _lista_vars, formatar, nome_saida
+from .expr import Expr, como_expr, vetor, variaveis as _vars_de, _lista_vars, formatar, nome_saida, nome_de
 
 __all__ = ["Tabela", "tabela_verdade", "de_funcao", "de_coluna", "equivalentes", "confere", "conferir",
            "Conferencia", "substituir", "conferir_coluna", "plural"]
@@ -194,7 +194,7 @@ def substituir(e, valores: dict) -> str:
 
     def rec(n, prec_pai=0):
         if isinstance(n, Var):
-            return str(valores[n.nome])
+            return str(valores[n.nome])   # (o valor, não o nome: igual com ou sem nomes de exibição)
         if isinstance(n, Const):
             return str(n.valor)
         if isinstance(n, Not):
@@ -275,7 +275,7 @@ def conferir(resposta, gabarito, variaveis=None, irrelevantes=(), minimo=False, 
     if erradas:
         i = erradas[0]
         vals = {v: (i >> (n - 1 - k)) & 1 for k, v in enumerate(vs)}
-        ent = ", ".join(f"{v}={b}" for v, b in vals.items())
+        ent = ", ".join(f"{nome_de(v)}={b}" for v, b in vals.items())
         obtido = (vr >> i) & 1
         msg = (f"A sua resposta {formatar(r)} não é a mesma função que {desc}. Ela erra em {len(erradas)} de "
                f"{1 << n} linhas da tabela-verdade: {', '.join(map(str, erradas))}. "
@@ -320,7 +320,7 @@ def _mostrar_conf(c, mostrar):
     if c.tabela is not None and c.linhas_erradas and len(c.tabela.variaveis) <= 5:
         from .desenho import tabela_fig, exibir
         exibir(tabela_fig(c.tabela, destacar=c.linhas_erradas,
-                          titulo="Em vermelho, as linhas em que a sua resposta discorda"))
+                          titulo="Marcadas com ► (fundo laranja): as linhas em que a sua resposta discorda"))
 
 
 def plural(n, singular, plural_):
@@ -346,7 +346,7 @@ def conferir_coluna(coluna, gabarito, variaveis=None, mostrar=True) -> Conferenc
         contas = []
         for i in erradas[:4]:
             vals = {x: (i >> (len(vs) - 1 - k)) & 1 for k, x in enumerate(vs)}
-            contas.append(f"linha {i} (" + ", ".join(f"{x}={b}" for x, b in vals.items()) + f"): {formatar(g)} = "
+            contas.append(f"linha {i} (" + ", ".join(f"{nome_de(x)}={b}" for x, b in vals.items()) + f"): {formatar(g)} = "
                           f"{substituir(g, vals)} = {(v >> i) & 1}, e você escreveu {col[i]}")
         tab = Tabela(vs, ["certo", "sua"], [[(v >> i) & 1 for i in range(N)], [int(x) for x in col]])
         c = Conferencia(False, f"{plural(len(erradas), 'linha errada', 'linhas erradas')}: "

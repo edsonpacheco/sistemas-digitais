@@ -68,7 +68,7 @@ def diagrama_tempo(sinais: dict, marcas=None, titulo: str = "", ax=None, rotulos
     if ax is None:
         _, ax = plt.subplots(figsize=(largura or max(6, 0.45 * n + 1.5), 0.75 * len(nomes) + 0.6))
     # cores das linhas (o laranja fica reservado para "o que mudou")
-    cores = ["#1f77b4", "#2ca02c", "#9467bd", "#8c564b", "#17becf", "#e377c2", "#d62728", "#7f7f7f"]
+    cores = ["#1f77b4", "#2ca02c", "#9467bd", "#8c564b", "#17becf", "#e377c2", "#332288", "#7f7f7f"]
     for i, nome in enumerate(nomes):
         base = (len(nomes) - 1 - i) * 1.5
         v = sinais[nome]
@@ -820,6 +820,14 @@ def projetar_contador(sequencia, tipo_ff: str = "JK", n_bits: int | None = None,
             trans.append([s, fmt(s), fmt(nx), nx])
             p_tr.append(_passo(f"Estado {s}", fmt(s), fmt(nx), f"Pela sequência pedida, depois de {s} vem {nx}.",
                                regra="tabela de transição"))
+        elif isinstance(nao_usados, dict) and s in nao_usados:
+            nx = int(nao_usados[s])
+            if not 0 <= nx < 2 ** n:
+                raise ValueError(f"o destino {nx} do estado {s} não existe com {n} bits")
+            trans.append([s, fmt(s), fmt(nx), f"{nx} (escolhido)"])
+            p_tr.append(_passo(f"Estado {s} (não usado)", fmt(s), fmt(nx),
+                               f"Não faz parte da sequência; você escolheu mandá-lo para {nx}.",
+                               regra="estados não usados"))
         elif nao_usados == "inicio":
             nx = seq[0]
             trans.append([s, fmt(s), fmt(nx), f"{nx} (forçado)"])
@@ -1426,7 +1434,7 @@ def diagrama_causa(sinais: dict, marcas, efeito="Q", titulo: str = "", rotulos_m
 
 
 def desenhar_conferencia_onda(resposta, gabarito, nome="Q", marcas=None, titulo=""):
-    """A sua onda e a certa, uma sobre a outra; os instantes em que diferem ficam em vermelho
+    """A sua onda e a certa, uma sobre a outra; os instantes em que diferem ficam em laranja hachurado
     e a primeira borda em que a diferença aparece fica marcada."""
     import matplotlib.pyplot as plt
     from .numeros import PALETA
@@ -1434,13 +1442,14 @@ def desenhar_conferencia_onda(resposta, gabarito, nome="Q", marcas=None, titulo=
     r += [None] * (len(g) - len(r))
     ax = diagrama_tempo({f"{nome} (a sua)": r, f"{nome} (certa)": g}, marcas, titulo or "Confira: a sua onda × a certa")
     dif = [t for t in range(len(g)) if g[t] is not None and r[t] != g[t]]
-    for t in dif:
-        ax.axvspan(t, t + 1, color=PALETA["erro"], alpha=0.18, lw=0)
+    for t in dif:   # onde difere: faixa laranja hachurada (não depende de verde × vermelho)
+        ax.axvspan(t, t + 1, facecolor=PALETA["fundo_mudou"], edgecolor=PALETA["mudou"], hatch="//", alpha=0.9,
+                   lw=0, zorder=0)
     if dif and marcas:
         antes = [m for m in marcas if m <= dif[0]]
         if antes:
-            ax.axvline(antes[-1], color=PALETA["erro"], lw=2.2)
-            ax.text(antes[-1], 3.05, f"refaça a borda {marcas.index(antes[-1]) + 1}", color=PALETA["erro"],
+            ax.axvline(antes[-1], color=PALETA["mudou"], lw=2.4, ls="--")
+            ax.text(antes[-1], 3.05, f"refaça a borda {marcas.index(antes[-1]) + 1}", color="#8a3d00",
                     fontsize=9, ha="center", fontweight="bold")
     return ax
 
@@ -1505,7 +1514,7 @@ def maquina_do_contador(projeto: Conta) -> "MaquinaEstados":
 
 def desenhar_contador(projeto: Conta, titulo: str = ""):
     """Diagrama de estados do contador projetado: a sequência pedida em círculo (azul) e
-    os estados não usados (cinza; vermelho se travam fora da contagem) com as setas reais."""
+    os estados não usados (cinza; laranja se travam fora da contagem) com as setas reais."""
     import math
     import matplotlib.pyplot as plt
     from .numeros import PALETA
@@ -1518,10 +1527,10 @@ def desenhar_contador(projeto: Conta, titulo: str = ""):
         ang = math.pi / 2 - 2 * math.pi * (i + 0.5) / max(1, len(livres))
         pos[u] = ((R + 1.9) * math.cos(ang), (R + 1.9) * math.sin(ang))
     cores = {s: "#eef4fb" for s in seq}
-    cores.update({u: ("#f8d0d0" if u in trava else "#eeeeee") for u in livres})
+    cores.update({u: ("#ffd8a8" if u in trava else "#eeeeee") for u in livres})
     fig, ax = plt.subplots(figsize=(7, 7))
     m.desenhar(ax=ax, posicoes=pos, titulo=titulo or "O contador projetado: sequência (azul), não usados (cinza; "
-               "vermelho = trava)", cores_estados=cores)
+               "laranja = trava)", cores_estados=cores)
     return fig
 
 
@@ -1670,7 +1679,7 @@ def simular_registro(dados: dict):
         tpd = int(dados.get("tpd", dados.get("atraso_tpd", 1 if tpd_ns else 0)) or 0)
         dec = bool(dados.get("decrescente", False)) or str(dados.get("sentido", "")).startswith("decr")
         pulsos = int(dados.get("pulsos", 2 * int(N or 2 ** nb)))
-        mp = int(dados.get("meio_periodo", max(10, tpd * (nb + 3))))
+        mp = int(dados.get("meio_periodo", max(10, tpd * (nb + 3)) if tpd else 2))
         r = contador_assincrono(nb, pulsos, N, tpd, mp, dec, int(dados.get("inicial", 0) or 0))
         tit = (f"Contador assíncrono {'decrescente' if dec else 'crescente'} de {nb} bits" +
                (f", módulo {N}" if N else "") + (f", tpd = {tpd}" if tpd else ""))
@@ -1813,13 +1822,18 @@ def simular_registro(dados: dict):
     return {"estados": estados, "nomes": nomes, "entradas": ent, "passos": passos, "titulo": tit, "novos": novos}
 
 
-def desenhar_registro(sim: dict):
-    """Os FFs como caixinhas, uma linha por borda: o bit novo (ou a carga) em laranja."""
+def desenhar_registro(sim: dict, linha=None, ate=None):
+    """Os FFs como caixinhas, uma linha por borda: o bit novo (ou a carga) em laranja.
+    linha: a linha (borda) contornada em laranja; ate: mostra só as linhas até essa (as outras ficam vazias, para a
+    figura manter o mesmo tamanho de um passo para o outro)."""
     from .numeros import desenhar_grade
     linhas, dest = [], []
     ent_nomes = list(sim["entradas"])
     for k, e in enumerate(sim["estados"]):
         extra = [sim["entradas"][nm][k - 1] if k and k - 1 < len(sim["entradas"][nm]) else "" for nm in ent_nomes]
+        if ate is not None and k > ate:
+            linhas.append([("início" if k == 0 else f"borda {k}")] + [""] * (len(extra) + len(e)))
+            continue
         linhas.append([("início" if k == 0 else f"borda {k}")] + extra + e)
         nv = sim["novos"][k]
         off = 1 + len(ent_nomes)
@@ -1828,7 +1842,7 @@ def desenhar_registro(sim: dict):
         elif nv is not None:
             dest.append((k, off + nv))
     return desenhar_grade(linhas, [""] + ent_nomes + sim["nomes"], sim["titulo"] + " (laranja = o que entrou nesta borda)",
-                          destaque=dest)
+                          destaque=dest, destaque_linhas={linha} if linha is not None else ())
 
 
 def ondas_registro(sim: dict):

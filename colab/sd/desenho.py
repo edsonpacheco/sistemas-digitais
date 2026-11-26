@@ -10,7 +10,8 @@ Funções públicas:
         valores: lista/dict mintermo -> 0, 1 ou "X"
         grupos: lista de dicts {"celulas": iterável de mintermos, "rotulo": str, "cor": cor (opcional),
                                 "tracejado": bool (opcional)}
-        destaque: mintermos a marcar com um círculo (ex.: a célula que torna um grupo essencial)
+        destaque: mintermos a marcar com um círculo laranja (ex.: a célula que torna um grupo essencial)
+        cor_destaque: cor do círculo (padrão: CORES["mudou"], o laranja "repare aqui")
     tabela_fig(tabela, destacar=(), titulo="") -> Figure   tabela-verdade como figura
     diagrama_tempo(sinais: dict nome -> lista de 0/1, titulo="") -> Figure
     exibir(obj)   mostra uma Figure ou Drawing no notebook (no terminal, não faz nada)
@@ -29,10 +30,12 @@ from __future__ import annotations
 
 import matplotlib
 import matplotlib.pyplot as plt
+
+matplotlib.rcParams["svg.hashsalt"] = "sd"   # ids fixos no SVG: a mesma figura gera o mesmo arquivo
 from matplotlib.patches import FancyBboxPatch, Circle
 
 from .expr import (Var, Const, Not, And, Or, Xor, Nand, Nor, como_expr, formatar, _lista_vars, nome_saida,
-                   variaveis as _vars_de)
+                   variaveis as _vars_de, nome_de)
 
 __all__ = ["circuito", "layout_mapa", "celula_do_mintermo", "mapa_karnaugh", "tabela_fig", "diagrama_tempo",
            "exibir", "CORES", "PALETA", "gray", "circuito_em", "tabela_em", "painel_expressao",
@@ -48,7 +51,7 @@ CORES = {
     "depois": "#b2f2bb",       # resultado do passo (verde-claro)
     "irrelevante": "#d2691e",  # X (irrelevante / don't care)
     "erro": "#d62728",         # onde a resposta do aluno discorda
-    "erro_fundo": "#ffd6d6",
+    "erro_fundo": "#ffe0b8",   # linha discordante: fundo laranja-claro + marca "►" (não depende de verde × vermelho)
     "ok": "#2e9e44",
     "info": "#1f5fa8",         # caixas de explicação, títulos
     "texto": "#222222",
@@ -126,7 +129,13 @@ def _corridas(pos, tamanho):
     return runs
 
 
-def mapa_karnaugh(variaveis, valores, grupos=(), destaque=(), titulo="", indices=True, legenda=True):
+def _juntar(vs):
+    """Rótulo das linhas/colunas do mapa: "AB", ou "T3 T2" quando os nomes de exibição têm mais de uma letra."""
+    nomes = [nome_de(v) for v in vs]
+    return (" " if any(len(n) > 1 for n in nomes) else "").join(nomes)
+
+
+def mapa_karnaugh(variaveis, valores, grupos=(), destaque=(), titulo="", indices=True, legenda=True, cor_destaque=None):
     vs = _lista_vars(variaveis)
     L = layout_mapa(vs)
     cel = celula_do_mintermo(vs)
@@ -159,25 +168,28 @@ def mapa_karnaugh(variaveis, valores, grupos=(), destaque=(), titulo="", indices
         for r, g in enumerate(L["gray_lin"]):
             ax.text(-0.15, r + 0.5, g, ha="right", va="center", fontsize=11, family="monospace")
         ax.plot([-0.95, 0], [-0.95, 0], color="#333", lw=1)
-        ax.text(-0.62, -0.18, "".join(L["linhas"]), ha="center", va="center", fontsize=11, fontweight="bold",
+        ax.text(-0.62, -0.18, _juntar(L["linhas"]), ha="center", va="center", fontsize=11, fontweight="bold",
                 color="#444")
-        ax.text(-0.18, -0.72, "".join(L["colunas"]), ha="center", va="center", fontsize=11, fontweight="bold",
+        ax.text(-0.18, -0.72, _juntar(L["colunas"]), ha="center", va="center", fontsize=11, fontweight="bold",
                 color="#444")
         if nm > 1:
-            ax.set_title(f"{L['mapa'][0]} = {L['gray_mapa'][a]}", fontsize=12)
+            ax.set_title(f"{nome_de(L['mapa'][0])} = {L['gray_mapa'][a]}", fontsize=12)
         # valores
         for m, (aa, r, c) in cel.items():
             if aa != a:
                 continue
             v = val.get(m, 0)
-            v = "X" if v not in (0, 1) else v
-            cor = {1: CORES["um"], 0: CORES["zero"], "X": CORES["irrelevante"]}[v]
-            ax.text(c + 0.5, r + 0.52, str(v), ha="center", va="center", fontsize=17,
-                    fontweight="bold" if v == 1 else "normal", color=cor)
+            if v not in ("", None):   # "" ou None: célula em branco (o enunciado de um exercício, sem resposta)
+                v = "X" if v not in (0, 1) else v
+                cor = {1: CORES["um"], 0: CORES["zero"], "X": CORES["irrelevante"]}[v]
+                ax.text(c + 0.5, r + 0.52, str(v), ha="center", va="center", fontsize=17,
+                        fontweight="bold" if v == 1 else "normal", color=cor)
             if indices:
                 ax.text(c + 0.93, r + 0.9, str(m), ha="right", va="bottom", fontsize=7.5, color="#777")
             if m in destaque:
-                ax.add_patch(Circle((c + 0.5, r + 0.52), 0.3, fill=False, ec="#c00", lw=2.4, zorder=5))
+                # destaque = "repare aqui": laranja com forma (círculo), nunca vermelho sobre o 1 verde
+                ax.add_patch(Circle((c + 0.5, r + 0.52), 0.3, fill=False, ec=cor_destaque or CORES["mudou"], lw=3.0,
+                                    zorder=5))
     # grupos
     for k, g in enumerate(grupos):
         cor = g.get("cor") or CORES["grupos"][k % len(CORES["grupos"])]
@@ -239,9 +251,9 @@ def tabela_fig(tabela, destacar=(), titulo=""):
 
 
 def tabela_em(ax, tabela, destacar=(), cor_destaque=None, fonte=10):
-    """Tabela-verdade colorida: 1 em verde, 0 em cinza, X em laranja; linhas em `destacar` com fundo vermelho."""
+    """Tabela-verdade colorida: 1 em verde, 0 em cinza, X em laranja; linhas em `destacar` com fundo laranja-claro e "►"."""
     cor_destaque = cor_destaque or CORES["erro_fundo"]
-    cab = ["linha"] + list(tabela.variaveis) + list(tabela.nomes)
+    cab = ["linha"] + [nome_de(v) for v in tabela.variaveis] + list(tabela.nomes)
     linhas = [[str(i)] + [str(b) for b in ent] + [str(s) for s in sai] for i, ent, sai in tabela.linhas]
     ax.axis("off")
     t = ax.table(cellText=linhas, colLabels=cab, loc="center", cellLoc="center")
@@ -271,6 +283,10 @@ def tabela_em(ax, tabela, destacar=(), cor_destaque=None, fonte=10):
             cell.get_text().set_fontweight("bold")
         if r - 1 in destacar:
             cell.set_facecolor(cor_destaque)
+            if c == 0:  # a marca de forma: a linha destacada não depende só da cor
+                cell.get_text().set_text("► " + linhas[r - 1][0])
+                cell.get_text().set_color(CORES["mudou"])
+                cell.get_text().set_fontweight("bold")
     return t
 
 

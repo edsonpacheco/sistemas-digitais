@@ -56,6 +56,10 @@ def _no_notebook() -> bool:
 
 
 def mostrar_md(texto: str):
+    if _DESTINO["f"] is not None:
+        from .painel import _md
+        _DESTINO["f"](_md(texto))
+        return
     if _no_notebook():
         from IPython.display import display, Markdown
         display(Markdown(texto))
@@ -63,7 +67,13 @@ def mostrar_md(texto: str):
         print(texto)
 
 
+_DESTINO = {"f": None}   # quando a caixa de itens (sd.painel.seletor) refaz o painel, o HTML vai para a saída dela
+
+
 def mostrar_html(html: str, texto_alternativo: str | None = None):
+    if _DESTINO["f"] is not None:
+        _DESTINO["f"](html)
+        return
     if _no_notebook():
         from IPython.display import display, HTML
         display(HTML(html))

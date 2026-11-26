@@ -635,7 +635,7 @@ def mostrar_figura(fig=None):
 def desenhar_grade(linhas, cabecalho=None, titulo="", destaque=(), destaque_linhas=(), destaque_colunas=(),
                    linhas_vai_um=(), erro=(), largura_celula=0.62, ax=None, legenda=True):
     """Tabela desenhada: '1' em verde, '0' em cinza, outras células em branco.
-    destaque = células (i, j) contornadas em laranja (o que mudou); erro = células (i, j) em vermelho;
+    destaque = células (i, j) contornadas em laranja (o que mudou); erro = células (i, j) com contorno laranja tracejado e ✗;
     linhas_vai_um = linhas cujos 1s aparecem como números laranja pequenos (vai-um/empresta-um)."""
     plt = _plt()
     from matplotlib.patches import Rectangle
@@ -676,9 +676,11 @@ def desenhar_grade(linhas, cabecalho=None, titulo="", destaque=(), destaque_linh
             if (i, j) in D:
                 ax.add_patch(Rectangle((xs[j] + 0.03, y + 0.03), ws[j] - 0.06, 0.44, fc="none",
                                        ec=PALETA["mudou"], lw=2.4))
-            if (i, j) in E:
+            if (i, j) in E:   # erro: contorno laranja TRACEJADO e um ✗ (não depende de verde × vermelho)
                 ax.add_patch(Rectangle((xs[j] + 0.03, y + 0.03), ws[j] - 0.06, 0.44, fc="none",
-                                       ec=PALETA["erro"], lw=2.6))
+                                       ec=PALETA["mudou"], lw=3.0, ls=(0, (3, 2))))
+                ax.text(xs[j] + ws[j] - 0.06, y + 0.42, "✗", ha="right", va="top", fontsize=8,
+                        color="#8a3d00", fontweight="bold")
             if vai and v in ("0",):
                 v = ""
             ax.text(xs[j] + ws[j] / 2, y + 0.25, v, ha="center", va="center", fontsize=10 if not vai else 9,
@@ -695,7 +697,7 @@ def desenhar_grade(linhas, cabecalho=None, titulo="", destaque=(), destaque_linh
         txt = "verde = 1   cinza = 0" + ("   laranja = o que mudou / vai-um" if (D or destaque_linhas or
                                                                           destaque_colunas or linhas_vai_um) else "")
         if E:
-            txt += "   vermelho = onde está o erro"
+            txt += "   tracejado laranja com ✗ = onde está o erro"
         ax.text(0, -0.2, txt, fontsize=8, color="#555555", va="center")
     if titulo:
         ax.set_title(titulo, fontsize=11, loc="left")
@@ -742,7 +744,7 @@ def desenhar_bits(numero, base: int = 2, titulo: str = "", destaque=(), ax=None)
     return ax
 
 
-def desenhar_divisoes(conta: Conta, titulo: str = ""):
+def desenhar_divisoes(conta: Conta, titulo: str = "", parte: str = "ambas"):
     """Divisões sucessivas desenhadas (restos em laranja, seta de baixo para cima) e,
     se houver, as multiplicações sucessivas (dígitos em laranja, seta de cima para baixo)."""
     plt = _plt()
@@ -751,6 +753,10 @@ def desenhar_divisoes(conta: Conta, titulo: str = ""):
     mul = conta.extra.get("multiplicacoes", [])
     if mul and div == [[0, div[0][1], 0, 0]] if div else False:
         div = []          # só parte fracionária: não desenha "0 ÷ b"
+    if parte == "divisoes":
+        mul = []
+    elif parte == "multiplicacoes":
+        div = []
     paineis = [p for p in (div, mul) if p]
     fig, axs = plt.subplots(1, len(paineis), figsize=(5.2 * len(paineis), 0.55 * max(len(p) for p in paineis) + 1.4))
     axs = axs if len(paineis) > 1 else [axs]

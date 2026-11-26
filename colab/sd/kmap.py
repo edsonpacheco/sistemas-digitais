@@ -434,16 +434,21 @@ def conferir_mapa(resposta, variaveis=None, mintermos=None, irrelevantes=(), for
     c = Conferencia(certo, msg, base.linhas_erradas)
     if mostrar:
         cor = "#0a7a2f" if certo else "#b00020"
-        mostrar_html(f"<div style='border-left:5px solid {cor};padding:6px 10px;background:#fafafa'>"
+        mostrar_html(f"<div style='border-left:5px solid {cor};padding:6px 10px;background:#fafafa;color:#1b1b1b'>"
                      f"<b style='color:{cor}'>{'✔ Certo' if certo else '✘ Ainda não'}.</b> {msg}</div>",
                      ("Certo. " if certo else "Ainda não. ") + msg)
         cobertas = set().union(*[g.celulas for _, g in grupos_aluno]) if grupos_aluno else set()
         faltou = [p for p in res.escolhidos
                   if (set(p.celulas) & set(res.alvo)) - cobertas and all(p.celulas != g.celulas for _, g in grupos_aluno)]
-        desenho_grupos = [{"celulas": g.celulas, "rotulo": formatar(t)} for t, g in grupos_aluno]
-        desenho_grupos += [{"celulas": p.celulas, "rotulo": "faltou um grupo aqui", "cor": "#d62728", "tracejado": True}
+        from .painel import CORES_GRUPO, LARANJA_FIG
+        # grupos do aluno na paleta sem verde, vermelho e laranja; o que falta e as células erradas em laranja,
+        # com forma (tracejado, círculo): nada de vermelho sobre o 1 verde
+        desenho_grupos = [{"celulas": g.celulas, "rotulo": formatar(t), "cor": CORES_GRUPO[i % len(CORES_GRUPO)]}
+                          for i, (t, g) in enumerate(grupos_aluno)]
+        desenho_grupos += [{"celulas": p.celulas, "rotulo": "faltou um grupo aqui", "cor": LARANJA_FIG, "tracejado": True}
                            for p in faltou]
         fig = mapa_karnaugh(vs, res.valores(), grupos=desenho_grupos,
-                            destaque=base.linhas_erradas, titulo="Os seus grupos (círculo: célula em que a sua expressão erra)")
+                            destaque=base.linhas_erradas, cor_destaque=LARANJA_FIG,
+                            titulo="Os seus grupos (círculo laranja: célula em que a sua expressão erra)")
         exibir(fig)
     return c

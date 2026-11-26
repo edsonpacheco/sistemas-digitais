@@ -25,6 +25,12 @@ Funções públicas (as usadas pelos outros módulos e notebooks):
     portas(e) -> dict                         contagem de portas para desenhar/estimar custo
     de_circuito(ligacoes, saida) -> (Expr, passos)   circuito (lista de portas) -> expressão
     ler_ligacoes(texto) -> dict                 "S1 = AND(A, B); Y = OR(S1, C)" -> dict para de_circuito
+    Nomes de exibição (variáveis de mais de uma letra, como T3 T2 T1 T0): o motor trabalha com letras e só a
+    EXIBIÇÃO usa os nomes da aula, trocando por símbolo (a Var), nunca por caractere:
+    nomes_de_exibicao({"A": "T3", ...})  contexto (with): formatar, tabelas, mapas e circuitos mostram os nomes
+    nome_de(letra) -> str                o nome de exibição da letra (ou a própria letra)
+    traduzir_nomes("T3 T2 T1 T0") -> (["A", "B", "C", "D"], {"A": "T3", ...})   ("ABCD" -> (letras, {}))
+    traduzir_texto("T3T2 + T1'", nomes) -> "AB + C'"   (expressão ou resposta digitada com os nomes da aula)
     nome_saida(variaveis, preferido=None) -> str   nome da saída que NÃO colide com nenhuma entrada:
                                                 o preferido (se livre), senão F, S, Y, Z, W, ... (nunca "F = F' + AT")
 Construtores: Var("A"), Const(0|1), Not(x), And(x, y, ...), Or(...), Xor(...), Nand(...), Nor(...).
@@ -32,11 +38,14 @@ Também valem os operadores do Python: A & B, A | B, ~A, A ^ B.
 """
 from __future__ import annotations
 
+import re
+
 __all__ = [
     "Expr", "Var", "Const", "Not", "And", "Or", "Xor", "Nand", "Nor", "ErroDeSintaxe",
     "parse", "como_expr", "variaveis", "avaliar", "vetor", "mintermos", "literais", "formatar",
     "latex", "termo", "termo_soma", "achatar", "copia", "eh_literal", "eh_sop", "eh_pos", "portas",
-    "de_circuito", "ler_ligacoes", "nome_saida", "no_em", "caminhos",
+    "de_circuito", "ler_ligacoes", "nome_saida", "no_em", "caminhos", "nomes_de_exibicao", "nome_de",
+    "traduzir_nomes", "traduzir_texto",
 ]
 
 
@@ -464,7 +473,7 @@ def formatar(e, marcas=None, abre="⟦", fecha="⟧") -> str:
 
     def _fmt(n, cam):
         if isinstance(n, Var):
-            return n.nome
+            return nome_de(n.nome)
         if isinstance(n, Const):
             return str(n.valor)
         if isinstance(n, Not):
@@ -485,7 +494,8 @@ def formatar(e, marcas=None, abre="⟦", fecha="⟧") -> str:
         if isinstance(n, Xor):
             return " ⊕ ".join(partes)
         # E: justaposição, com "·" quando houver constante (A·1) para não confundir
-        usa_ponto = any(isinstance(f, Const) or (isinstance(f, Not) and isinstance(f.x, Const)) for f in n.filhos)
+        usa_ponto = any(isinstance(f, Const) or (isinstance(f, Not) and isinstance(f.x, Const)) for f in n.filhos) \
+            or any(len(nome_de(v)) > 1 for v in variaveis(n))   # T3·T2: com nomes longos, o ponto separa
         return ("·" if usa_ponto else "").join(partes)
 
     return rec(e, ())
@@ -735,3 +745,71 @@ def nome_saida(vs, preferido=None):
     while f"F{k}" in usados:
         k += 1
     return f"F{k}"
+
+
+# ----------------------------------------------------------------------------------------------
+# Nomes de exibição (o motor usa letras; a tela, os nomes da aula)
+# ----------------------------------------------------------------------------------------------
+_NOMES = {}
+
+
+def nome_de(v):
+    return _NOMES.get(v, v)
+
+
+class nomes_de_exibicao:
+    """with nomes_de_exibicao({"A": "T3", "B": "T2"}): ... (tudo o que é desenhado ou escrito dentro usa os nomes)."""
+
+    def __init__(self, nomes):
+        self.nomes = dict(nomes or {})
+
+    def __enter__(self):
+        self.antes = dict(_NOMES)
+        _NOMES.clear()
+        _NOMES.update(self.nomes)
+        return self
+
+    def __exit__(self, *a):
+        _NOMES.clear()
+        _NOMES.update(self.antes)
+        return False
+
+
+_LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def traduzir_nomes(texto):
+    """"T3 T2 T1 T0" (ou "T3, T2, T1, T0") -> (["A", "B", "C", "D"], {"A": "T3", ...}). Letras soltas sem separador
+    ("ABCD") ficam como estão, sem tradução. Nomes de mais de uma letra ganham letras internas na ordem dada."""
+    t = str(texto or "").strip()
+    partes = [p for p in re.split(r"[\s,;]+", t) if p]
+    if len(partes) <= 1 and partes and re.fullmatch(r"[A-Za-z]+", partes[0]):
+        return list(partes[0]), {}
+    if all(len(p) == 1 for p in partes):
+        return partes, {}
+    for p in partes:
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", p):
+            raise ValueError(f"o nome de variável '{p}' não serve: use letras e números, começando por letra (ex.: T3)")
+    if len(set(partes)) != len(partes):
+        raise ValueError("há nome de variável repetido")
+    letras = list(_LETRAS[:len(partes)])
+    return letras, dict(zip(letras, partes))
+
+
+def traduzir_texto(texto, nomes):
+    """Troca os nomes da aula pelas letras internas, POR SÍMBOLO: casa o nome inteiro (o mais longo primeiro) e só
+    onde ele não faz parte de um nome maior. "T3T2 + T1'" -> "AB + C'" com {"A": "T3", "B": "T2", "C": "T1"}."""
+    if not nomes:
+        return texto
+    inv = {v: k for k, v in nomes.items()}
+    padrao = re.compile("|".join(re.escape(n) for n in sorted(inv, key=len, reverse=True)))
+    saida, i, t = [], 0, str(texto)
+    while i < len(t):
+        m = padrao.match(t, i)
+        if m and not (m.end() < len(t) and t[m.end()].isdigit()):
+            saida.append(inv[m.group(0)])
+            i = m.end()
+        else:
+            saida.append(t[i])
+            i += 1
+    return "".join(saida)
