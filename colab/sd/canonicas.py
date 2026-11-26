@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import html as _html
 
-from .expr import termo, termo_soma, Or, And, Const, formatar, _lista_vars, vetor
+from .expr import termo, termo_soma, Or, And, Const, formatar, _lista_vars, vetor, nome_saida
 from .tabela import equivalentes
 
 __all__ = ["canonicas", "mintermo", "maxtermo", "sop_canonica", "pos_canonica", "notacao_sigma", "notacao_pi",
@@ -70,8 +70,9 @@ def _leitura(i, vs, tipo):
 
 
 class ResultadoCanonicas:
-    def __init__(self, vs, mins, dc):
+    def __init__(self, vs, mins, dc, saida=None):
         self.variaveis = vs
+        self.saida = nome_saida(vs, saida)
         self.mintermos = sorted(mins)
         self.irrelevantes = sorted(dc)
         N = 1 << len(vs)
@@ -127,12 +128,12 @@ class ResultadoCanonicas:
                           f"<td style='text-align:center'><b>{f}</b></td><td style='font-family:monospace'>"
                           f"{_html.escape(mt)}</td><td style='font-family:monospace'>{_html.escape(Mt)}</td></tr>")
         tabela = ("<table border=1 cellpadding=3 style='border-collapse:collapse'><tr><th>linha</th>" + th +
-                  "<th>F</th><th>mintermo (onde F = 1)</th><th>maxtermo (onde F = 0)</th></tr>" + "".join(linhas)
+                  f"<th>{self.saida}</th><th>mintermo (onde {self.saida} = 1)</th><th>maxtermo (onde {self.saida} = 0)</th></tr>" + "".join(linhas)
                   + "</table>")
         return (tabela + "<div style='font-size:0.9em;color:#555'>Mintermo: bit 1 = letra sem barra, bit 0 = "
-                "letra com barra. Maxtermo: o contrário. Verde: F = 1; branco: F = 0.</div>"
-                f"<p><b>Soma de produtos canônica:</b> F = {self.sigma} = <code>{_html.escape(formatar(self.sop))}"
-                f"</code></p><p><b>Produto de somas canônico:</b> F = {self.pi} = <code>"
+                f"letra com barra. Maxtermo: o contrário. Verde: {self.saida} = 1; branco: {self.saida} = 0.</div>"
+                f"<p><b>Soma de produtos canônica:</b> {self.saida} = {self.sigma} = <code>{_html.escape(formatar(self.sop))}"
+                f"</code></p><p><b>Produto de somas canônico:</b> {self.saida} = {self.pi} = <code>"
                 f"{_html.escape(formatar(self.pos))}</code></p><p style='color:#555'>As duas formas foram "
                 f"conferidas por tabela-verdade: valem o mesmo que F em todas as linhas especificadas.</p>")
 
@@ -140,7 +141,7 @@ class ResultadoCanonicas:
         return self.html()
 
     def texto(self):
-        return f"F = {self.sigma} = {formatar(self.sop)}\nF = {self.pi} = {formatar(self.pos)}"
+        return f"{self.saida} = {self.sigma} = {formatar(self.sop)}\n{self.saida} = {self.pi} = {formatar(self.pos)}"
 
     def mostrar(self, ia=False):
         from .explica import mostrar_html, explicar
@@ -149,7 +150,7 @@ class ResultadoCanonicas:
             explicar("Formas canônicas", self.passos, usar_ia=ia)
 
 
-def canonicas(variaveis=None, mintermos=None, irrelevantes=(), expressao=None, tabela=None):
+def canonicas(variaveis=None, mintermos=None, irrelevantes=(), expressao=None, tabela=None, saida=None):
     from .kmap import _entrada
     vs, mins, dc = _entrada(variaveis, mintermos, irrelevantes, expressao, tabela)
-    return ResultadoCanonicas(vs, mins, dc)
+    return ResultadoCanonicas(vs, mins, dc, saida)

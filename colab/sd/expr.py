@@ -25,6 +25,8 @@ Funções públicas (as usadas pelos outros módulos e notebooks):
     portas(e) -> dict                         contagem de portas para desenhar/estimar custo
     de_circuito(ligacoes, saida) -> (Expr, passos)   circuito (lista de portas) -> expressão
     ler_ligacoes(texto) -> dict                 "S1 = AND(A, B); Y = OR(S1, C)" -> dict para de_circuito
+    nome_saida(variaveis, preferido=None) -> str   nome da saída que NÃO colide com nenhuma entrada:
+                                                o preferido (se livre), senão F, S, Y, Z, W, ... (nunca "F = F' + AT")
 Construtores: Var("A"), Const(0|1), Not(x), And(x, y, ...), Or(...), Xor(...), Nand(...), Nor(...).
 Também valem os operadores do Python: A & B, A | B, ~A, A ^ B.
 """
@@ -34,7 +36,7 @@ __all__ = [
     "Expr", "Var", "Const", "Not", "And", "Or", "Xor", "Nand", "Nor", "ErroDeSintaxe",
     "parse", "como_expr", "variaveis", "avaliar", "vetor", "mintermos", "literais", "formatar",
     "latex", "termo", "termo_soma", "achatar", "copia", "eh_literal", "eh_sop", "eh_pos", "portas",
-    "de_circuito", "ler_ligacoes", "no_em", "caminhos",
+    "de_circuito", "ler_ligacoes", "nome_saida", "no_em", "caminhos",
 ]
 
 
@@ -686,7 +688,8 @@ def de_circuito(ligacoes, saida="Y"):
             "acao": f"Saída da porta {porta} ({nome})",
             "antes": f"{porta}(" + ", ".join(ent) + ")",
             "depois": f"{nome} = {formatar(e)}",
-            "porque": f"a porta {porta} recebe " + ", ".join(f"{a} = {formatar(x)}" for a, x in zip(ent, xs)),
+            "porque": f"a porta {porta} recebe " + ", ".join(a if a == formatar(x) else f"{a} = {formatar(x)}"
+                                                          for a, x in zip(ent, xs)),
         })
         return e
 
@@ -715,3 +718,20 @@ def ler_ligacoes(texto):
     if not out:
         raise ValueError("nenhuma porta descrita. Exemplo: S1 = AND(A, B); Y = OR(S1, C)")
     return out
+
+
+def nome_saida(vs, preferido=None):
+    """Nome para a saída que não seja uma das entradas: o preferido, se livre; senão F, S, Y, Z, W, ..."""
+    if isinstance(vs, Expr):
+        vs = variaveis(vs)
+    usados = {str(v).strip() for v in (vs or [])}
+    pref = str(preferido).strip() if preferido else ""
+    if pref and pref not in usados:
+        return pref
+    for c in ["F", "S", "Y", "Z", "W", "G", "H", "P", "Q", "R", "U", "V"] + [chr(x) for x in range(65, 91)]:
+        if c not in usados:
+            return c
+    k = 1
+    while f"F{k}" in usados:
+        k += 1
+    return f"F{k}"

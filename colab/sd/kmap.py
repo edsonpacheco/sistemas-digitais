@@ -4,7 +4,7 @@ O mapa é montado em código Gray, e os grupos são procurados GEOMETRICAMENTE n
 células que podem dar a volta pelas bordas), sem usar o Quine-McCluskey: os testes comparam os dois métodos.
 
 Funções públicas:
-    karnaugh(variaveis=None, mintermos=None, irrelevantes=(), expressao=None, tabela=None, forma="SOP")
+    karnaugh(variaveis=None, mintermos=None, irrelevantes=(), expressao=None, tabela=None, forma="SOP", saida=None)
         -> ResultadoKarnaugh. Entrada por mintermos (com variaveis="ABCD"), por expressão ("A'B + C")
         ou por tabela (coluna "0110..." com X nos irrelevantes, ou um objeto Tabela).
         forma="POS" agrupa os zeros e devolve o produto de somas.
@@ -26,7 +26,8 @@ from __future__ import annotations
 
 from itertools import combinations
 
-from .expr import termo, termo_soma, Or, And, Const, formatar, _lista_vars, como_expr, vetor, variaveis as _vars_de
+from .expr import (termo, termo_soma, Or, And, Const, formatar, _lista_vars, como_expr, vetor, variaveis as _vars_de,
+                   nome_saida)
 from .desenho import layout_mapa, celula_do_mintermo, mapa_karnaugh, exibir, CORES
 from .explica import explicar, mostrar_md
 
@@ -134,8 +135,9 @@ class Etapa:
 
 
 class ResultadoKarnaugh:
-    def __init__(self, vs, mins, dc, forma):
+    def __init__(self, vs, mins, dc, forma, saida=None):
         self.variaveis = vs
+        self.saida = nome_saida(vs, saida)
         self.mintermos = sorted(mins)
         self.irrelevantes = sorted(dc)
         self.forma = forma
@@ -309,7 +311,7 @@ class ResultadoKarnaugh:
                        aula="Aula 10 · do grupo ao termo"))
         # 6. final
         n = len(vs)
-        t = (f"**F({', '.join(vs)}) = {formatar(self.expressao)}**  ({self.custo[0]} termo(s), {self.custo[1]} "
+        t = (f"**{self.saida}({', '.join(vs)}) = {formatar(self.expressao)}**  ({self.custo[0]} termo(s), {self.custo[1]} "
              f"literal(is)). Conferida por tabela-verdade: vale o mesmo que a função dada nas {self.linhas_conferidas} "
              f"linhas especificadas" + (f" (nas {len(self.irrelevantes)} irrelevantes ela vale o que for mais simples)."
                                         if self.irrelevantes else f" (todas as {1 << n})."))
@@ -343,7 +345,7 @@ class ResultadoKarnaugh:
             self.mostrar_etapa(k, ia=ia)
 
     def __repr__(self):
-        return f"Karnaugh({self.forma}): F = {formatar(self.expressao)}"
+        return f"Karnaugh({self.forma}): {self.saida} = {formatar(self.expressao)}"
 
 
 def _entrada(variaveis, mintermos, irrelevantes, expressao, tabela):
@@ -372,11 +374,11 @@ def _entrada(variaveis, mintermos, irrelevantes, expressao, tabela):
     return vs, mins, dc
 
 
-def karnaugh(variaveis=None, mintermos=None, irrelevantes=(), expressao=None, tabela=None, forma="SOP"):
+def karnaugh(variaveis=None, mintermos=None, irrelevantes=(), expressao=None, tabela=None, forma="SOP", saida=None):
     vs, mins, dc = _entrada(variaveis, mintermos, irrelevantes, expressao, tabela)
     if not 2 <= len(vs) <= 5:
         raise ValueError("o mapa de Karnaugh aqui vai de 2 a 5 variáveis")
-    return ResultadoKarnaugh(vs, mins, dc, "POS" if str(forma).upper() == "POS" else "SOP")
+    return ResultadoKarnaugh(vs, mins, dc, "POS" if str(forma).upper() == "POS" else "SOP", saida)
 
 
 def minimizar(variaveis, mintermos, irrelevantes=(), forma="SOP"):

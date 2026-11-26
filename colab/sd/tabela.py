@@ -5,7 +5,7 @@ Funções públicas:
         saidas: uma expressão (texto ou Expr), ou um dict {"nome": expressão}, ou uma função Python
         f(A, B, ...) que devolve 0/1 ou uma tupla de 0/1 (nesse caso passe nomes=...).
     de_funcao(variaveis, funcao, nomes=None) -> Tabela   ex.: de_funcao("ABC", lambda A,B,C: int(A+B+C >= 2))
-    de_coluna(variaveis, coluna, nome="F") -> Tabela      coluna "01101001" ou lista; aceita "X"/"-" (irrelevante)
+    de_coluna(variaveis, coluna, nome=None) -> Tabela      coluna "01101001" ou lista; aceita "X"/"-" (irrelevante)
     equivalentes(e1, e2, variaveis=None) -> bool
     confere(e1, e2, variaveis=None, msg="") -> None        AssertionError se as funções diferem
     conferir(resposta, gabarito, variaveis=None, irrelevantes=(), minimo=False, mostrar=True) -> Conferencia
@@ -23,7 +23,7 @@ Linhas na ordem binária: a primeira variável é o bit mais significativo.
 """
 from __future__ import annotations
 
-from .expr import Expr, como_expr, vetor, variaveis as _vars_de, _lista_vars, formatar
+from .expr import Expr, como_expr, vetor, variaveis as _vars_de, _lista_vars, formatar, nome_saida
 
 __all__ = ["Tabela", "tabela_verdade", "de_funcao", "de_coluna", "equivalentes", "confere", "conferir",
            "Conferencia", "substituir", "conferir_coluna", "plural"]
@@ -115,7 +115,8 @@ def tabela_verdade(saidas, variaveis=None, nomes=None) -> Tabela:
             raise ValueError("com uma função Python, informe variaveis=\"ABC\"")
         return de_funcao(variaveis, saidas, nomes)
     if not isinstance(saidas, dict):
-        saidas = {(nomes[0] if nomes else "F"): saidas}
+        e0 = como_expr(saidas)
+        saidas = {(nomes[0] if nomes else nome_saida(_vars_de(e0) if variaveis is None else _lista_vars(variaveis))): e0}
     exprs = {nm: como_expr(e) for nm, e in saidas.items()}
     if variaveis is None:
         vs = set()
@@ -142,14 +143,15 @@ def de_funcao(variaveis, funcao, nomes=None) -> Tabela:
             r = (r,)
         linhas.append([("X" if x in ("X", "x", "-", None) else int(bool(x))) for x in r])
     k = len(linhas[0])
-    nomes = list(nomes) if nomes else (["F"] if k == 1 else [f"F{j}" for j in range(k)])
+    nomes = list(nomes) if nomes else ([nome_saida(vs)] if k == 1 else [f"{nome_saida(vs)}{j}" for j in range(k)])
     colunas = [[lin[j] for lin in linhas] for j in range(k)]
     return Tabela(vs, nomes, colunas)
 
 
-def de_coluna(variaveis, coluna, nome="F") -> Tabela:
+def de_coluna(variaveis, coluna, nome=None) -> Tabela:
     """Tabela a partir da coluna de saída, de cima para baixo: de_coluna("AB", "0110")."""
     vs = _lista_vars(variaveis)
+    nome = nome_saida(vs, nome)
     if isinstance(coluna, str):
         coluna = [c for c in coluna if not c.isspace() and c != ","]
     col = []

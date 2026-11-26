@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from itertools import combinations
 
-from .expr import termo, termo_soma, Or, And, Const, _lista_vars, formatar
+from .expr import termo, termo_soma, Or, And, Const, _lista_vars, formatar, nome_saida
 
 __all__ = ["quine_mccluskey", "minimo_sop", "minimo_pos", "custo", "cobertura_minima", "cubo_cobre",
            "ResultadoQM"]
@@ -117,8 +117,9 @@ def _forca_bruta(cand, falta, obrig):
 
 
 class ResultadoQM:
-    def __init__(self, vs, mins, dc, colunas, primos, essenciais, motivo_ess, escolhidos, forma="SOP"):
+    def __init__(self, vs, mins, dc, colunas, primos, essenciais, motivo_ess, escolhidos, forma="SOP", saida=None):
         self.variaveis = vs
+        self.saida = nome_saida(vs, saida)
         self.mintermos = list(mins)
         self.irrelevantes = list(dc)
         self.colunas = colunas
@@ -171,14 +172,14 @@ class ResultadoQM:
                       "depois": ", ".join(formatar(self.termo(c)) for c in resto),
                       "porque": "entre as escolhas que cobrem o que faltou, a de menos termos e depois menos literais"})
         p.append({"acao": "Expressão mínima, conferida por tabela-verdade", "antes": "",
-                  "depois": f"F({', '.join(vs)}) = {formatar(self.expressao)}",
+                  "depois": f"{self.saida}({', '.join(vs)}) = {formatar(self.expressao)}",
                   "porque": f"{self.custo[0]} termos e {self.custo[1]} literais"})
         return p
 
     # ---------------------------------------------------------------- exibição
     def mostrar_passo(self, k, ia=None):
         from .explica import mostrar_html, mostrar_md, explicar
-        alvo = "mintermos" if self.forma == "SOP" else "maxtermos (as linhas em que F = 0)"
+        alvo = "mintermos" if self.forma == "SOP" else f"maxtermos (as linhas em que {self.saida} = 0)"
         if k == 1:
             mostrar_md(f"Cada {alvo[:-1]} (e cada irrelevante) é escrito em binário e posto no grupo do seu número "
                        f"de 1s. Só termos de grupos vizinhos podem diferir em **um** bit.")
@@ -206,7 +207,7 @@ class ResultadoQM:
                    "Para o que sobrou, escolhemos a combinação de menor custo (menos termos; no empate, menos "
                    "literais), testando as possibilidades (método de Petrick): " +
                    ", ".join(formatar(self.termo(c)) for c in resto) + ".")
-            mostrar_md(txt + f"\n\n**F = {formatar(self.expressao)}** ({self.custo[0]} termos, {self.custo[1]} "
+            mostrar_md(txt + f"\n\n**{self.saida} = {formatar(self.expressao)}** ({self.custo[0]} termos, {self.custo[1]} "
                        f"literais), conferida por tabela-verdade.")
             ps = self.passos[-2:]
         if ia is not False:
@@ -266,14 +267,14 @@ class ResultadoQM:
                     out.append("  " + "-" * 30)
         out.append("Primos: " + ", ".join(f"{c}={formatar(self.termo(c))}" for c in self.primos))
         out.append("Essenciais: " + ", ".join(formatar(self.termo(c)) for c in self.essenciais))
-        out.append("F = " + formatar(self.expressao))
+        out.append(f"{self.saida} = " + formatar(self.expressao))
         return "\n".join(out)
 
     def mostrar(self):
         from .explica import mostrar_html
         html = ("<h4>1. Tabelas de combinação</h4>" + self._html_colunas() +
                 "<h4>2. Tabela de cobertura</h4>" + self._html_cobertura() +
-                f"<h4>3. Resultado</h4><p style='font-size:1.15em'>F = <b>{formatar(self.expressao)}</b> "
+                f"<h4>3. Resultado</h4><p style='font-size:1.15em'>{self.saida} = <b>{formatar(self.expressao)}</b> "
                 f"({self.custo[0]} termos, {self.custo[1]} literais; conferido por tabela-verdade)</p>")
         mostrar_html(html, self.texto())
 
@@ -281,7 +282,7 @@ class ResultadoQM:
         return self._html_colunas() + self._html_cobertura()
 
 
-def quine_mccluskey(variaveis, mintermos, irrelevantes=(), forma="SOP") -> ResultadoQM:
+def quine_mccluskey(variaveis, mintermos, irrelevantes=(), forma="SOP", saida=None) -> ResultadoQM:
     """Quine-McCluskey. forma="POS" agrupa os ZEROS (os maxtermos são os índices que valem 0)."""
     vs = _lista_vars(variaveis)
     n = len(vs)
@@ -331,7 +332,7 @@ def quine_mccluskey(variaveis, mintermos, irrelevantes=(), forma="SOP") -> Resul
             motivo[cob[0]] = m
     essenciais.sort(key=_ordem)
     escolhidos = cobertura_minima(primos, alvo, essenciais)
-    r = ResultadoQM(vs, alvo, dc, colunas, primos, essenciais, motivo, escolhidos, forma)
+    r = ResultadoQM(vs, alvo, dc, colunas, primos, essenciais, motivo, escolhidos, forma, saida)
     # conferência por tabela-verdade (irrelevantes livres)
     from .expr import vetor
     v = vetor(r.expressao, vs)

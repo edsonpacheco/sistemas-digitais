@@ -18,7 +18,7 @@ Funções públicas:
            "irrelevante" laranja-escuro, "erro" vermelho, "info" azul, "grupos" lista de cores para grupos.
     circuito_em(ax, expr, saida="Y")             desenha o circuito dentro de um eixo do matplotlib
     tabela_em(ax, tabela, destacar=(), cor_destaque=CORES["erro_fundo"])   tabela-verdade colorida num eixo
-    painel_expressao(expr, saida="F", destacar=()) -> Figure   expressão + circuito + tabela-verdade lado a lado
+    painel_expressao(expr, saida=None, destacar=()) -> Figure  (saida=None: um nome que não é entrada)   expressão + circuito + tabela-verdade lado a lado
     texto_colorido(ax, x, y, partes, tamanho=15)  partes = [(texto, cor_de_fundo ou None), ...]
     figura_passo(titulo, antes, marcas_antes, depois, marcas_depois, nota="", circuitos=True) -> Figure
         um passo de simplificação: etiqueta do teorema, antes/depois com a parte afetada colorida e os dois
@@ -31,7 +31,8 @@ import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Circle
 
-from .expr import (Var, Const, Not, And, Or, Xor, Nand, Nor, como_expr, formatar, _lista_vars)
+from .expr import (Var, Const, Not, And, Or, Xor, Nand, Nor, como_expr, formatar, _lista_vars, nome_saida,
+                   variaveis as _vars_de)
 
 __all__ = ["circuito", "layout_mapa", "celula_do_mintermo", "mapa_karnaugh", "tabela_fig", "diagrama_tempo",
            "exibir", "CORES", "PALETA", "gray", "circuito_em", "tabela_em", "painel_expressao",
@@ -311,13 +312,15 @@ def _inversor_de(n):
     return isinstance(n, (Nand, Nor)) and len(n.filhos) >= 2 and all(f == n.filhos[0] for f in n.filhos)
 
 
-def circuito(expr, saida="Y", complementos_disponiveis=False, titulo=None):
-    """Desenha o circuito da expressão (como está escrita). Devolve um schemdraw.Drawing."""
+def circuito(expr, saida=None, complementos_disponiveis=False, titulo=None):
+    """Desenha o circuito da expressão (como está escrita). Devolve um schemdraw.Drawing.
+    saida: nome do fio de saída; se for None ou colidir com uma entrada, usa um nome livre (F, S, Y...)."""
     import schemdraw
     import schemdraw.logic as logic
     import schemdraw.elements as elm
 
     e = como_expr(expr)
+    saida = nome_saida(_vars_de(e), saida)
     ESP, DX = 1.15, 3.1
 
     def folha(n):
@@ -417,7 +420,7 @@ def circuito(expr, saida="Y", complementos_disponiveis=False, titulo=None):
 # ----------------------------------------------------------------------------------------------
 # Painéis visuais (expressão + circuito + tabela; passo de simplificação)
 # ----------------------------------------------------------------------------------------------
-def circuito_em(ax, expr, saida="Y", complementos_disponiveis=False):
+def circuito_em(ax, expr, saida=None, complementos_disponiveis=False):
     d = circuito(expr, saida=saida, complementos_disponiveis=complementos_disponiveis)
     d.draw(show=False, canvas=ax)
     ax.set_aspect("equal")
@@ -425,10 +428,11 @@ def circuito_em(ax, expr, saida="Y", complementos_disponiveis=False):
     return ax
 
 
-def painel_expressao(expr, saida="F", destacar=(), titulo=None):
+def painel_expressao(expr, saida=None, destacar=(), titulo=None):
     """A expressão, o circuito e a tabela-verdade lado a lado (os 1 em verde)."""
     from .tabela import tabela_verdade
     e = como_expr(expr)
+    saida = nome_saida(_vars_de(e), saida)
     tab = tabela_verdade({saida: e})
     n = len(tab.variaveis)
     alt = max(3.0, 0.32 * (2 ** n + 2))
@@ -519,7 +523,7 @@ def figura_passo(titulo, antes, marcas_antes, depois, marcas_depois, nota="", ci
                 ax.text(0.5, 0.5, f"só um fio: {formatar(e)}\n(nenhuma porta)", ha="center", va="center",
                         fontsize=12, transform=ax.transAxes)
             else:
-                circuito_em(ax, e, saida="F")
+                circuito_em(ax, e, saida=nome_saida(sorted(set(_vars_de(antes)) | set(_vars_de(depois)))))
             ax.set_title(f"circuito {nome}: {p['total']} porta(s), {_lit(e)} literal(is)", fontsize=11,
                          color=CORES["mudou"] if nome == "depois" and pd["total"] < pa["total"] else "#444")
     return fig

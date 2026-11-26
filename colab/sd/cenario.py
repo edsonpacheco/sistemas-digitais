@@ -14,6 +14,9 @@ Funções públicas (L1 e L2 usam nos notebooks):
         aceita {"variaveis", "mintermos", "irrelevantes"} ou {"variaveis", "expressao"} ou {"variaveis", "tabela"}
     ler_lista(texto, nome) -> list[int]          "0, 1, 5" -> [0, 1, 5] (mensagem clara se houver erro)
     aposta(pergunta, apostou, certo)             compara a aposta do aluno com o resultado
+    saida_do_exemplo(variaveis, pedido="", dados=None) -> str
+        nome da saída: o digitado no formulário, senão o campo "saida" do exemplo, senão F; se colidir com uma
+        entrada (ex.: entrada F), troca por S, Y, Z... e avisa. Nunca "F = F' + AT".
     caixa(texto, tipo="info"|"ok"|"erro"|"aviso")
     ErroAluno(ValueError)                        erro de entrada com mensagem para o aluno
 Campos ACRESCENTADOS (opcionais): em "dados", "forma": "SOP" | "POS" (nb08: agrupar 1 ou 0); no exemplo,
@@ -23,10 +26,10 @@ from __future__ import annotations
 
 import html as _html
 
-from .expr import como_expr, variaveis as _vars_de, ErroDeSintaxe, _lista_vars
+from .expr import como_expr, variaveis as _vars_de, ErroDeSintaxe, _lista_vars, nome_saida
 
 __all__ = ["modo_aluno", "escolher", "validar_expressao", "validar_funcao", "ler_lista", "aposta", "caixa",
-           "ErroAluno", "MEU_PROBLEMA"]
+           "ErroAluno", "MEU_PROBLEMA", "saida_do_exemplo", "nome_saida"]
 
 MEU_PROBLEMA = "Meu problema (edite os campos abaixo)"
 
@@ -225,3 +228,11 @@ def aposta(pergunta, apostou, certo):
     else:
         caixa(f"{pergunta} Você apostou {apostou}; o resultado é {certo}. Olhe o passo a passo para ver onde a "
               f"intuição e a conta se separaram.", "aviso", "Aposta:")
+
+
+def saida_do_exemplo(vs, pedido="", dados=None):
+    pref = str(pedido or "").strip() or str((dados or {}).get("saida") or "").strip()
+    nome = nome_saida(vs, pref or None)
+    if pref and nome != pref:
+        caixa(f"'{pref}' já é o nome de uma entrada; para não confundir, a saída vai se chamar {nome}.", "aviso")
+    return nome
