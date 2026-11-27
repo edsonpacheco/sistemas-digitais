@@ -133,13 +133,14 @@ def objetivo_padrao(S):
 
 def resolver_simplifica(exemplos, item, ia=True):
     from .cenario import validar_expressao
-    from .simplifica import simplificar
+    from .simplifica import simplificar, simplificar_por_roteiro
     ex = escolher(exemplos, item)
     if ex.get("meu"):
         como_fazer_o_meu(CAMPOS_MEU, exemplo_meu_expressao(exemplos, objetivo="soma de produtos (como na aula)"))
         return {"meu_pendente": True}
     E0 = validar_expressao(ex["dados"].get("expressao"))
-    S = simplificar(E0, forma="sop")
+    roteiro = ex["dados"].get("roteiro")   # o caminho do slide, quando a aula segue outro igualmente certo
+    S = simplificar_por_roteiro(E0, roteiro) if roteiro else simplificar(E0, forma="sop")
     P = painel_simplifica(S, ex.get("codigo", ""), rotulo_sem_codigo(ex), ex.get("origem", ""), ex.get("contexto", ""),
                           lista=eh_lista(ex), resposta=ex["dados"].get("resposta"))
     P.enunciado, P.objetivo = ex.get("enunciado", ""), ex.get("objetivo") or objetivo_padrao(S)

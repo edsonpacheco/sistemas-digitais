@@ -1308,7 +1308,7 @@ def detector_sequencia(padrao: str, tipo: str = "moore", sobreposicao: bool = Tr
     Estado S_i = "os últimos i bits recebidos são os i primeiros do padrão".
     Com bit certo, avança para S_{i+1}; com bit errado, volta para o MAIOR começo do
     padrão que ainda casa com o final do que chegou (não necessariamente S0).
-    Moore: S_k (padrão completo) tem Z=1, e a detecção aparece no pulso seguinte.
+    Moore: S_k (padrão completo) tem Z=1, e a detecção aparece logo depois da borda que lê o último bit.
     Mealy: Z=1 na transição que completa o padrão, no mesmo pulso do último bit.
     Sem sobreposição, depois de detectar recomeça do zero.
     Devolve (maquina, passos)."""
@@ -1335,7 +1335,7 @@ def detector_sequencia(padrao: str, tipo: str = "moore", sobreposicao: bool = Tr
                 if s == p and tipo == "moore":
                     j = k
                     porque = (f"Chegou o último bit: '{s}' é o padrão completo. Vamos para S{k}, o estado cuja "
-                              f"saída é Z=1 (na máquina de Moore a saída é do estado, então aparece no pulso seguinte).")
+                              f"saída é Z=1 (na máquina de Moore a saída é do estado, então Z sobe logo depois desta borda).")
                 elif s == p:   # Mealy completando
                     if sobreposicao:
                         j = _sufixo_prefixo(p, p, k - 1)

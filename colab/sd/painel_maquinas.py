@@ -103,6 +103,16 @@ def _montar(d):
             "sobre": sobre, "moore": tipo == "moore", "modo": modo}
 
 
+def _avisos(R, sim):
+    """Números das bordas em que o padrão fecha (contadas a partir de 1), como na aula: a Mealy dá Z = 1
+    enquanto o último bit está no fio, antes da borda que o lê; a Moore, no estado em que entra nessa borda.
+    Contar a Moore pelo período em que Z já está alto daria uma borda a mais e perderia a última."""
+    M = R["M"]
+    if M.tipo == "moore":
+        return [o["t"] + 1 for o in sim if M.saidas[o["proximo"]] == 1]
+    return [o["t"] + 1 for o in sim if o["z"] == 1]
+
+
 def _sim(R):
     M, ent = R["M"], R["entrada"]
     return M.simular(ent, None if ent else 2 * len(M.estados))
@@ -193,7 +203,7 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
                             ["Z (Moore)", "Z (Mealy)"], "quando cada uma avisa")
         P.passo("Moore × Mealy", [fig, ax.figure], chave="moore_mealy", secao="3",
                 feito=f"A Mealy usa {len(me.estados)} estados e a Moore, {len(mo.estados)}; na mesma entrada, a Mealy "
-                      f"avisa um pulso antes.",
+                      f"avisa antes da borda que lê o último bit, e a Moore logo depois dela.",
                 porque="Na Moore a saída é do estado e só muda na borda; na Mealy ela depende da entrada e aparece assim "
                        "que o bit chega.",
                 repare="Moore dá saída estável; Mealy responde antes.")
@@ -279,10 +289,12 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
         ax = diagrama_causa(sinais, mk, VQ + ["Z"], "relógio, entrada, flip-flops e saída")
     if tipo == "detector":
         fins = ocorrencias(R["entrada"], R["padrao"], R["sobre"])
-        uns = [o["t"] + 1 for o in sim if o["z"] == 1]
+        uns = _avisos(R, sim)
         rep = (f"Busca direta: {R['padrao']} termina nos bits {_lista([i + 1 for i in fins]) or '(nenhum)'}; "
-               + ("a Mealy avisa nesses pulsos." if not R["moore"] else "a Moore avisa no pulso seguinte."))
-        feito = f"A máquina percorreu a entrada; Z = 1 nos pulsos {_lista(uns) or '(nenhum)'}."
+               + ("a Mealy avisa enquanto esse bit está no fio, antes da borda que o lê." if not R["moore"] else
+                  "a Moore avisa logo depois da borda que lê esse bit, e o aviso dura um período."))
+        feito = (f"A máquina percorreu a entrada; Z = 1 " + ("depois das bordas " if R["moore"] else "nas bordas ")
+                 + f"{_lista(uns) or '(nenhuma)'}.")
     elif tipo == "gerador":
         z = "".join(str(o["z"]) for o in sim)
         feito, rep = f"A saída foi {z}: o padrão repetido.", "O último estado volta ao primeiro."
@@ -330,7 +342,7 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
                 porque=f"O **LFSR** gera a sequência com só {lf.get('bits', 3)} flip-flops, sem lógica de saída.",
                 repare=f"Período {r.extra['periodo']}: passa por todos os estados, menos o 000.")
     if tipo == "detector":
-        res = f"Z = 1 nos pulsos {_lista(uns) or '(nenhum)'}"
+        res = f"Z = 1 nas bordas {_lista(uns) or '(nenhuma)'}"
     elif tipo == "gerador":
         res = f"saída {''.join(str(o['z']) for o in sim)}"
     else:
@@ -588,8 +600,8 @@ def explorar_maquinas(atual, simular_com="", comecar_em="", codificacao="a do it
     P = Painel("🔍", "Explore este item", "a máquina do item escolhido", "",
                f"começa em {inicial}; entradas {' '.join(map(str, ent)) if ent else '(nenhuma)'}.")
     if R["tipo"] == "detector":
-        uns = [o["t"] + 1 for o in sim if o["z"] == 1]
-        res = f"Z = 1 nos pulsos {_lista(uns) or '(nenhum)'}"
+        uns = _avisos(R, sim)
+        res = f"Z = 1 nas bordas {_lista(uns) or '(nenhuma)'}"
     else:
         res = "estados: " + " → ".join([str(sim[0]["estado"])] + [str(o["proximo"]) for o in sim])
     P.passo("A simulação com os seus dados", fig, chave="simulacao", resultado=res,
@@ -613,7 +625,7 @@ def conferir_maquinas(atual, resposta):
     qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
     r = str(resposta or "").strip()
     if not r:
-        caixa(f"Para o item {qual}, digite uma equação com os nomes da aula (D0 = X), ou os pulsos em que Z = 1 (4, 7), "
+        caixa(f"Para o item {qual}, digite uma equação com os nomes da aula (D0 = X), ou as bordas em que o padrão fecha e Z = 1 (4, 7), "
               f"ou a sequência de estados depois de cada pulso (S1, S2, S0). Depois aperte ▶.", "info", "Como usar:")
         return None
     sim = R["sim"]
@@ -629,14 +641,14 @@ def conferir_maquinas(atual, resposta):
         return conferir_equacao(eq, vs, m, x, NOMES, nome_ff(nm, NOMES))
     itens = [t for t in re.split(r"[\s,;]+", r) if t]
     if all(t.isdigit() for t in itens) and R["tipo"] == "detector":
-        certo = [o["t"] + 1 for o in sim if o["z"] == 1]
+        certo = _avisos(R, sim)
         resp = sorted(int(t) for t in itens)
         falt, sobra = sorted(set(certo) - set(resp)), sorted(set(resp) - set(certo))
         return veredito(not falt and not sobra,
-                        f"Z = 1 nos pulsos {_lista(certo) or '(nenhum)'}." if not falt and not sobra else
-                        (f"Faltaram os pulsos {_lista(falt)}. " if falt else "") +
-                        (f"Sobraram os pulsos {_lista(sobra)}. " if sobra else "") +
-                        f"Certo: {_lista(certo) or '(nenhum)'}. Lembre se a máquina é de Moore (avisa um pulso depois) "
-                        f"e se há sobreposição.")
+                        f"Z = 1 nas bordas {_lista(certo) or '(nenhuma)'}." if not falt and not sobra else
+                        (f"Faltaram as bordas {_lista(falt)}. " if falt else "") +
+                        (f"Sobraram as bordas {_lista(sobra)}. " if sobra else "") +
+                        f"Certo: {_lista(certo) or '(nenhuma)'}. Conte a borda que lê o último bit do padrão (na Moore, "
+                        f"Z sobe logo depois dela) e veja se há sobreposição.")
     return conferir_sequencia([t.upper() for t in itens], [str(o["proximo"]).upper() for o in sim],
                               "a sequência de estados")

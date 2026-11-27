@@ -40,7 +40,7 @@ CAMPOS_MEU = [
                  "mintermos de cada função (F = 0, 3, 5; ou M = 3, 5, 6, 7; U = 0, 7); display7 e display7_anodo: o "
                  "dígito, de 0 a 15 em decimal (12) ou em hexadecimal (C ou 0xC); display7_segmento: o segmento (a a g); "
                  "codificador: I7...I0 "
-                 "(00101100); mux: D0 D1 ... com D0 primeiro (01101001); mux_gerador: os mintermos (3, 5, 6, 7); "
+                 "(00101100); mux: I0 I1 ... com I0 primeiro (01101001); mux_gerador: os mintermos (3, 5, 6, 7); "
                  "demux: o dado (0 ou 1); comparador e somadores: A em binário"),
     ("selecao_ou_B", "decodificadores: a habilitação EN (vazio = 1, ligado; 0 desliga todas as saídas); "
                      "decodificador_funcoes: quantas variáveis (vazio = o necessário); "
@@ -304,33 +304,34 @@ def _mux(P, d, lista):
     s = _bits(d.get("sel", "0"), k)
     i = int(s, 2)
     r = mux(D, s)
-    ent = [(f"D{j}", v) for j, v in enumerate(D)]
+    Y = str(d.get("nome_saida") or "Y")   # o nome da saída no slide do item (Z, Y...)
+    ent = [(f"I{j}", v) for j, v in enumerate(D)]
     sel = [(f"S{k - 1 - j}", int(c)) for j, c in enumerate(s)]
-    P.passo("A seleção como número", _fig(desenhar_bloco(f"Mux {len(D)}→1", ent, [("Y", "?")], sel,
+    P.passo("A seleção como número", _fig(desenhar_bloco(f"Mux {len(D)}→1", ent, [(Y, "?")], sel,
                                                          nome_bloco=f"MUX {len(D)}→1")), chave="selecao", secao="5",
             feito=f"A seleção {s} é o número {i}.",
             porque="As entradas de **seleção** escolhem qual entrada de dados chega à saída.",
-            repare="D0 é a primeira entrada de dados.")
-    _tente(P, lista, "o valor da saída Y")
-    P.passo(f"D{i} chega à saída", _fig(desenhar_bloco(f"Mux {len(D)}→1: a seleção {s} liga D{i} a Y", ent,
-                                                       [("Y", r.resultado, True)], sel, ligacao=(i, 0),
+            repare="I0 é a primeira entrada de dados.")
+    _tente(P, lista, f"o valor da saída {Y}")
+    P.passo(f"I{i} chega à saída", _fig(desenhar_bloco(f"Mux {len(D)}→1: a seleção {s} liga I{i} a {Y}", ent,
+                                                       [(Y, r.resultado, True)], sel, ligacao=(i, 0),
                                                        nome_bloco=f"MUX {len(D)}→1")), chave="caminho", secao="5",
-            feito=f"A seleção {s} liga D{i} à saída: Y = {r.resultado}.",
+            feito=f"A seleção {s} liga I{i} à saída: {Y} = {r.resultado}.",
             porque="O **multiplexador** é um seletor: como o seletor de entrada da TV.",
             repare="As outras entradas de dados não chegam à saída.")
     if d.get("sequencia_sel"):
-        lin = [[x, f"D{int(x, 2)}", mux(D, x).resultado] for x in d["sequencia_sel"]]
-        P.passo("A seleção varrendo as entradas", _grade(lin, ["seleção", "entrada escolhida", "Y"],
+        lin = [[x, f"I{int(x, 2)}", mux(D, x).resultado] for x in d["sequencia_sel"]]
+        P.passo("A seleção varrendo as entradas", _grade(lin, ["seleção", "entrada escolhida", Y],
                                                           "uma entrada por vez, no mesmo fio"),
                 chave="varrer", secao="5",
                 feito="Variando a seleção, cada entrada passa pelo fio de saída na sua vez: "
                       + ", ".join(str(l[2]) for l in lin) + ".",
                 porque="Assim vários sensores dividem um só fio até a central.",
                 repare="A central sabe de quem é cada valor pela seleção do momento.")
-    P.passo("A resposta", None, chave="final", secao="5", resultado=f"S = {s} → Y = D{i} = {r.resultado}",
-            feito=f"Y = {r.resultado}.", porque="Simulado e conferido pela soma de mintermos da seleção.",
+    P.passo("A resposta", None, chave="final", secao="5", resultado=f"S = {s} → {Y} = I{i} = {r.resultado}",
+            feito=f"{Y} = {r.resultado}.", porque="Simulado e conferido pela soma de mintermos da seleção.",
             repare="Mude a seleção na célula ✏️ e veja outra entrada chegar.")
-    P.aposta("qual entrada chega à saída?", [f"D{j}" for j in range(len(D))], certo=f"D{i}",
+    P.aposta("qual entrada chega à saída?", [f"I{j}" for j in range(len(D))], certo=f"I{i}",
              revela_em=P.indice("caminho"))
     return {"bloco": "mux", "resultado": str(r.resultado), "dados": d}
 
@@ -342,8 +343,9 @@ def _gerador(P, d, lista):
     ms = [int(x) for x in d.get("mintermos", [])]
     xs = [int(x) for x in d.get("irrelevantes", [])]
     met = str(d.get("metodo", "residuo"))
+    f = str(d.get("nome_saida") or "f")   # o nome da função no slide do item (M, F, R...)
     tv = [list(format(k, f"0{n}b")) + [("X" if k in xs else int(k in ms))] for k in range(2 ** n)]
-    P.passo("A tabela-verdade da função", _grade(tv, list(vs) + ["f"], f"f = Σm({', '.join(map(str, ms))})",
+    P.passo("A tabela-verdade da função", _grade(tv, list(vs) + [f], f"{f} = Σm({', '.join(map(str, ms))})",
                                                  destaque_linhas=set(ms)), chave="tabela", secao="6",
             feito=f"A função vale 1 nas linhas {_lista(ms)}.",
             porque="O mux vai reproduzir esta coluna.", repare="As linhas em laranja são os 1.")
@@ -351,35 +353,35 @@ def _gerador(P, d, lista):
     out = {"bloco": "mux_gerador", "dados": d}
     if met == "direto":
         r = mux_gerador(ms, n, list(vs), xs, metodo="direto")
-        fig = desenhar_bloco(f"Mux {2 ** n}→1: método direto", [(f"D{j}", v) for j, v in enumerate(r.resultado)],
-                             [("f", "")], [(v, "") for v in vs], nome_bloco=f"MUX {2 ** n}→1")
+        fig = desenhar_bloco(f"Mux {2 ** n}→1: método direto", [(f"I{j}", v) for j, v in enumerate(r.resultado)],
+                             [(f, "")], [(v, "") for v in vs], nome_bloco=f"MUX {2 ** n}→1")
         P.passo("Uma entrada por linha", _fig(fig), chave="direto", secao="6",
-                feito=f"As variáveis {', '.join(vs)} vão na seleção; cada D_i recebe o valor da linha i: "
-                      f"D = {''.join(map(str, r.resultado))}.",
+                feito=f"As variáveis {', '.join(vs)} vão na seleção; cada I_i recebe o valor da linha i: "
+                      f"I0…I{2 ** n - 1} = {''.join(map(str, r.resultado))}.",
                 porque="No **método direto**, o mux tem uma entrada para cada linha da tabela-verdade.",
                 repare=f"Um mux {2 ** n}→1, com as entradas ligadas a 0 ou a 1.")
         out["resultado"] = ", ".join(map(str, r.resultado))
     else:
         r = mux_gerador(ms, n, list(vs), xs, metodo="residuo")
-        P.passo("Pares de linhas", _grade(r.tabela, r.cabecalho, f"cada D_i olha as linhas com {vs[-1]} = 0 e = 1"),
+        P.passo("Pares de linhas", _grade(r.tabela, r.cabecalho, f"cada I_i olha as linhas com {vs[-1]} = 0 e = 1"),
                 chave="pares", secao="6",
                 feito=f"{', '.join(vs[:-1])} vão na seleção; a última variável, {vs[-1]}, fica de fora.",
-                porque=f"No **método do resíduo**, cada D_i vê duas linhas da tabela: {vs[-1]} = 0 e {vs[-1]} = 1.",
+                porque=f"No **método do resíduo**, cada I_i vê duas linhas da tabela: {vs[-1]} = 0 e {vs[-1]} = 1.",
                 repare=f"O mux fica com metade do tamanho: {2 ** (n - 1)}→1.")
         fig = desenhar_bloco(f"Mux {2 ** (n - 1)}→1: método do resíduo",
-                             [(f"D{j}", v) for j, v in enumerate(r.resultado)], [("f", "")],
+                             [(f"I{j}", v) for j, v in enumerate(r.resultado)], [(f, "")],
                              [(v, "") for v in vs[:-1]], nome_bloco=f"MUX {2 ** (n - 1)}→1")
-        P.passo("Cada D_i é 0, 1, x ou x'", _fig(fig), chave="residuo", secao="6",
-                feito="As entradas ficam: " + ", ".join(f"D{j} = {v}" for j, v in enumerate(r.resultado)) + ".",
-                porque=f"Se f vale 0 nas duas linhas, D_i = 0; nas duas 1, D_i = 1; se acompanha {vs[-1]}, D_i = "
+        P.passo("Cada I_i é 0, 1, x ou x'", _fig(fig), chave="residuo", secao="6",
+                feito="As entradas ficam: " + ", ".join(f"I{j} = {v}" for j, v in enumerate(r.resultado)) + ".",
+                porque=f"Se {f} vale 0 nas duas linhas, I_i = 0; nas duas 1, I_i = 1; se acompanha {vs[-1]}, I_i = "
                        f"{vs[-1]}; se é o contrário, {vs[-1]}'.",
                 repare=f"Um mux {2 ** (n - 1)}→1 e, no máximo, um inversor.")
         out["resultado"] = ", ".join(r.resultado)
         rd = mux_gerador(ms, n, list(vs), xs, metodo="direto")
         P.passo("E pelo método direto?", None, chave="direto", secao="6",
-                corpo_html=tabela_html([f"D{j}" for j in range(2 ** n)], [list(map(str, rd.resultado))], {}),
-                feito=f"No **método direto**, todas as {n} variáveis vão na seleção de um mux {2 ** n}→1 e cada D_i "
-                      f"recebe 0 ou 1, a coluna da tabela: D = {''.join(map(str, rd.resultado))}.",
+                corpo_html=tabela_html([f"I{j}" for j in range(2 ** n)], [list(map(str, rd.resultado))], {}),
+                feito=f"No **método direto**, todas as {n} variáveis vão na seleção de um mux {2 ** n}→1 e cada I_i "
+                      f"recebe 0 ou 1, a coluna da tabela: I0…I{2 ** n - 1} = {''.join(map(str, rd.resultado))}.",
                 porque=f"O direto não pede inversor, mas o mux tem o dobro de entradas ({2 ** n} contra "
                        f"{2 ** (n - 1)}).",
                 repare="O resíduo troca metade do mux por, no máximo, um inversor.")
@@ -737,7 +739,7 @@ def conferir_blocos(atual, resposta):
     t = R["tipo"]
     qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
     formato = {"decodificador": "a saída ativa (Y5), «nenhuma» (com EN = 0) ou as saídas Y0 a Y7 em bits (11111011)", "codificador": "o código (101)", "mux": "o valor de Y (0 ou 1)",
-               "mux_gerador": "as entradas D0, D1, ... separadas por vírgula (C, C', 0, 1)",
+               "mux_gerador": "as entradas I0, I1, ... separadas por vírgula (C, C', 0, 1)",
                "demux": "a saída que recebe o dado (Y2)", "comparador": "A>B, A=B ou A<B",
                "somador": "o vai-um final seguido da soma (10010)", "somador_subtrator": "os bits do resultado",
                "display7": "os segmentos acesos (acdfg) ou a equação do segmento",
@@ -762,7 +764,7 @@ def conferir_blocos(atual, resposta):
         gg = [x.strip() for x in g.split(",")]
         dif = [i for i in range(len(gg)) if i >= len(rr) or rr[i] != gg[i]]
         return veredito(not dif and len(rr) == len(gg),
-                        "As entradas conferem." if not dif else f"Difere em {', '.join(f'D{i}' for i in dif)}. Certo: {g}.")
+                        "As entradas conferem." if not dif else f"Difere em {', '.join(f'I{i}' for i in dif)}. Certo: {g}.")
     if t == "display7" and set(r.lower()) <= set("abcdefg"):
         ok = set(r.lower()) == set(g)
         return veredito(ok, f"Acendem {', '.join(sorted(g))}.")

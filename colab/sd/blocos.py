@@ -185,7 +185,7 @@ def codificador_prioridade(entradas, ativo_baixo: bool = False) -> Conta:
 
 # -------------------------------------------------------- multiplexador
 def mux(dados, sel) -> Conta:
-    """Multiplexador 2^k → 1. `dados` = D0, D1, ... (lista ou string com D0 PRIMEIRO);
+    """Multiplexador 2^k → 1. `dados` = I0, I1, ... (lista ou string com I0 PRIMEIRO);
     `sel` = bits de seleção S_{k-1}...S0 (string, MSB à esquerda) ou inteiro."""
     d = _lista_bits(dados)
     k = max(1, (len(d) - 1).bit_length())
@@ -194,7 +194,7 @@ def mux(dados, sel) -> Conta:
     s = _bits(sel, k)
     i = int(s, 2)
     y = d[i]
-    # conferência: soma de produtos Y = Σ m_j(S)·D_j
+    # conferência: soma de produtos Y = Σ m_j(S)·I_j
     y2 = 0
     for j in range(2 ** k):
         y2 |= int(format(j, f"0{k}b") == s) & d[j]
@@ -202,8 +202,8 @@ def mux(dados, sel) -> Conta:
     passos = [
         _passo("Ler a seleção como número", f"S = {s}", f"i = {i}",
                "As entradas de seleção escolhem qual entrada de dados chega à saída."),
-        _passo(f"Ligar D{i} à saída", f"D{i} = {d[i]}", f"Y = {y}",
-               f"Y = Σ m_j·D_j: só o mintermo m_{i} da seleção vale 1, então só D{i} 'passa'. "
+        _passo(f"Ligar I{i} à saída", f"I{i} = {d[i]}", f"Y = {y}",
+               f"Y = Σ m_j·I_j: só o mintermo m_{i} da seleção vale 1, então só I{i} 'passa'. "
                f"O mux é uma chave rotativa controlada por S."),
     ]
     return Conta(y, passos, extra={"i": i})
@@ -212,9 +212,9 @@ def mux(dados, sel) -> Conta:
 def mux_gerador(mintermos, n_vars: int, nomes=None, irrelevantes=(), metodo: str = "residuo") -> Conta:
     """Implementa f(variáveis) = Σm(mintermos) com um multiplexador.
 
-    metodo="direto":  mux 2^n → 1; as variáveis vão na seleção e D_i = f(i) (0 ou 1).
+    metodo="direto":  mux 2^n → 1; as variáveis vão na seleção e I_i = f(i) (0 ou 1).
     metodo="residuo": mux 2^(n-1) → 1; as n-1 primeiras variáveis vão na seleção e a
-                      última (x) vira entrada: cada D_i é 0, 1, x ou x'.
+                      última (x) vira entrada: cada I_i é 0, 1, x ou x'.
     Os irrelevantes viram 0 no método direto e são escolhidos para simplificar no
     método do resíduo. Confere por simulação de todas as combinações."""
     nomes = list(nomes or "ABCDEFGH"[:n_vars])
@@ -234,8 +234,8 @@ def mux_gerador(mintermos, n_vars: int, nomes=None, irrelevantes=(), metodo: str
             tab.append([format(i, f"0{n_vars}b"), f[i], D[i]])
         passos.append(_passo(f"Ligar {', '.join(nomes)} na seleção de um mux {2 ** n_vars}→1",
                              f"f = Σm({', '.join(map(str, sorted(m)))})",
-                             "D_i = 1 nos mintermos, 0 nos demais",
-                             "Cada combinação das variáveis seleciona uma entrada D_i; basta ligar nela o "
+                             "I_i = 1 nos mintermos, 0 nos demais",
+                             "Cada combinação das variáveis seleciona uma entrada I_i; basta ligar nela o "
                              "valor que a tabela-verdade pede para aquela linha (1 = Vcc, 0 = terra)."))
         sel_vars, residuo = nomes, None
     else:
@@ -258,11 +258,11 @@ def mux_gerador(mintermos, n_vars: int, nomes=None, irrelevantes=(), metodo: str
                              f"f = Σm({', '.join(map(str, sorted(m)))})",
                              f"a variável {residuo} sobra para as entradas de dados",
                              "Com uma variável a menos na seleção, o mux fica com metade do tamanho. "
-                             f"Cada D_i vê duas linhas da tabela-verdade: {residuo}=0 e {residuo}=1."))
-        passos.append(_passo("Escolher cada D_i olhando o par de linhas", "pares (f com x=0, f com x=1)",
-                             "  ".join(f"D{i}={d}" for i, d in enumerate(D)),
-                             f"Se f vale 0 nas duas linhas, D_i = 0; se vale 1 nas duas, D_i = 1; se acompanha "
-                             f"{residuo}, D_i = {residuo}; se é o contrário de {residuo}, D_i = {residuo}'. "
+                             f"Cada I_i vê duas linhas da tabela-verdade: {residuo}=0 e {residuo}=1."))
+        passos.append(_passo("Escolher cada I_i olhando o par de linhas", "pares (f com x=0, f com x=1)",
+                             "  ".join(f"I{i}={d}" for i, d in enumerate(D)),
+                             f"Se f vale 0 nas duas linhas, I_i = 0; se vale 1 nas duas, I_i = 1; se acompanha "
+                             f"{residuo}, I_i = {residuo}; se é o contrário de {residuo}, I_i = {residuo}'. "
                              f"Um irrelevante (X) pode assumir o valor mais conveniente."))
     # conferência por simulação
     for i in range(2 ** n_vars):
@@ -278,7 +278,7 @@ def mux_gerador(mintermos, n_vars: int, nomes=None, irrelevantes=(), metodo: str
     passos.append(_passo("Conferir por simulação", f"{2 ** n_vars} combinações das entradas",
                          "o mux reproduz f em todas as linhas especificadas",
                          "Simulamos o mux para cada combinação e comparamos com a tabela-verdade."))
-    cab = ["entradas", "f", "D_i"] if metodo == "direto" else ["seleção", "f (x=0)", "f (x=1)", "D_i"]
+    cab = ["entradas", "f", "I_i"] if metodo == "direto" else ["seleção", "f (x=0)", "f (x=1)", "I_i"]
     return Conta(D, passos, tab, cab, {"selecao": sel_vars, "residuo": residuo, "metodo": metodo})
 
 

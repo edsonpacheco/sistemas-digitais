@@ -673,6 +673,55 @@ def simplificar(expressao, forma="sop", max_expansoes=1500, usar_xor=None, max_f
     return Simplificacao(bruto, passos, final, minimo, fatorada, vs, forma, completo, expandidos)
 
 
+def _marcas_da_diferenca(a, b, cam=()):
+    """Caminhos do que mudou de a para b: o destaque de um passo escrito à mão (o caminho de um slide)."""
+    if _canon(a) == _canon(b):
+        return set(), set()
+    if type(a) is type(b) and isinstance(a, Not):
+        return _marcas_da_diferenca(a.x, b.x, cam + (0,))
+    if type(a) is type(b) and isinstance(a, (And, Or)):
+        fa, fb = list(a.filhos), list(b.filhos)
+        if len(fa) == len(fb):
+            ma, mb = set(), set()
+            for i, (x, y) in enumerate(zip(fa, fb)):
+                xa, xb = _marcas_da_diferenca(x, y, cam + (i,))
+                ma |= xa
+                mb |= xb
+            return ma, mb
+        ca, cb = [_canon(x) for x in fa], [_canon(y) for y in fb]
+        ma = {cam + (i,) for i, c in enumerate(ca) if c not in cb} or {cam}
+        mb = {cam + (j,) for j, c in enumerate(cb) if c not in ca} or {cam}
+        return ma, mb
+    return {cam}, {cam}
+
+
+def simplificar_por_roteiro(expressao, roteiro) -> Simplificacao:
+    """O caminho escrito no slide, passo a passo: `roteiro` = [[teorema, expressão depois, nota], ...].
+    Cada passo é conferido pela tabela-verdade (a mesma função antes e depois) e o teorema tem de existir na
+    tabela T1 a T13; o destaque marca o que mudou. Serve para o painel seguir a aula quando a busca acharia
+    outro caminho igualmente certo (por exemplo, pôr um produto inteiro em evidência de uma vez)."""
+    from .quine import quine_mccluskey
+    bruto = como_expr(expressao)
+    vs = _vars_de(bruto) or ["A"]
+    v0 = vetor(bruto, vs)
+    passos, e = [], bruto
+    for k, item in enumerate(roteiro, 1):
+        tid, depois = item[0], como_expr(item[1])
+        nota = item[2] if len(item) > 2 else ""
+        if tid not in TEOREMAS:
+            raise ValueError(f"roteiro, passo {k}: o teorema {tid} não está na tabela")
+        if vetor(depois, vs) != v0:
+            raise ValueError(f"roteiro, passo {k} ({tid}): {formatar(e)} -> {formatar(depois)} muda a função")
+        ma, md = _marcas_da_diferenca(e, depois)
+        passos.append(Passo(tid=tid, caminho=(), idxs=None, antes=e, depois=depois, marcas_antes=ma,
+                            marcas_depois=md, nota=nota))
+        e = depois
+    N = 1 << len(vs)
+    minimo = quine_mccluskey(vs, [i for i in range(N) if (v0 >> i) & 1]).expressao
+    forma = "sop" if eh_sop(e) else "livre"
+    return Simplificacao(bruto, passos, e, minimo, None if forma == "sop" else e, vs, forma, True, 0)
+
+
 # ----------------------------------------------------------------------------------------------
 # O aluno escolhe o teorema
 # ----------------------------------------------------------------------------------------------
