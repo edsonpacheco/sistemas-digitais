@@ -578,6 +578,28 @@ def conferir_sequencia(resposta, gabarito, rotulo: str = "a sequência de estado
     return veredito(False, f"{msg} Certo: {', '.join(map(str, g))}.", mostrar)
 
 
+def contador_com_clear(detecta: int, bits: int = 4, sincrono: bool = True, pulsos: int | None = None) -> list:
+    """Contador binário crescente de `bits` bits que começa em 0, com a porta de clear (zerar) ligada no estado
+    `detecta`. Devolve os valores que ficam visíveis, um por período, depois de cada borda.
+    sincrono=True (como no 74163): o clear só age na borda seguinte; o valor detectado fica um período inteiro.
+    sincrono=False (como no 74161): o clear zera na hora; o valor detectado aparece só por um instante e não conta.
+    pulsos: quantas bordas simular (padrão: o bastante para dois ciclos)."""
+    topo = 1 << int(bits)
+    if not 0 <= int(detecta) < topo:
+        raise ValueError(f"com {bits} bits o contador vai de 0 a {topo - 1}; não chega a {detecta}")
+    n = int(pulsos) if pulsos else 2 * topo
+    q, vistos = 0, [0]
+    for _ in range(n):
+        if sincrono:
+            q = 0 if q == detecta else (q + 1) % topo
+        else:
+            q = (q + 1) % topo
+            if q == detecta:
+                q = 0
+        vistos.append(q)
+    return vistos
+
+
 def conferir_excitacao(tipo: str, q: int, q1: int, mostrar: bool = True, **resposta):
     """O aluno diz que entradas levam o FF de q a q1 (ex.: J=1, K='X'); confere linha a linha."""
     from .numeros import veredito, resposta_vazia

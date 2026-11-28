@@ -10,7 +10,7 @@ linha da tabela, bit, letra com barra.
 from __future__ import annotations
 
 from .painel import (passo_enunciado, Painel, apresentar, abrir, escolher, ler_funcao, eh_lista, rotulo_sem_codigo, como_fazer_o_meu,
-                     exemplo_meu_funcao, tabela_html, _lista, _pl)
+                     exemplo_meu_funcao, tabela_html, _lista, _pl, pede_a_expressao)
 
 __all__ = ["resolver_canonicas", "meu_canonicas", "conferir_canonicas", "painel_canonicas", "erro_comum_canonicas", "CHAVES", "SECAO_CHAVE",
            "CAMPOS_MEU", "TEMA", "COTIDIANO"]
@@ -155,6 +155,10 @@ def resolver_canonicas(exemplos, item, ia=True):
     P = painel_canonicas(C, ex.get("codigo", ""), rotulo_sem_codigo(ex), ex.get("origem", ""), ex.get("contexto", ""),
                          lista=eh_lista(ex))
     P.enunciado, P.objetivo = ex.get("enunciado", ""), ex.get("objetivo") or objetivo_padrao(C)
+    if ex["dados"].get("expressao"):   # o dado é a expressão: as linhas com 1 são a resposta, não o dado (Fable 3)
+        from .expr import formatar, como_expr
+        P.dados = (f"entradas {', '.join(C.variaveis)}; a saída é {C.saida}." if pede_a_expressao(ex) else
+                   f"entradas {', '.join(C.variaveis)}; {C.saida} = {formatar(como_expr(ex['dados']['expressao']))}.")
     P.meu_campos = _campos(C)
     abrir(P, ex, SECAO_CHAVE, ia, TEMA, COTIDIANO)
     return {"C": C, "exemplo": ex, "painel": P}

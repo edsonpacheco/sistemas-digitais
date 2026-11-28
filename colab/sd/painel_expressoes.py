@@ -14,7 +14,7 @@ from __future__ import annotations
 import html as _h
 
 from .painel import (passo_enunciado, Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_codigo, como_fazer_o_meu,
-                     exemplo_meu_expressao, tabela_html, _pl)
+                     exemplo_meu_expressao, tabela_html, _pl, pede_a_expressao)
 
 from .cenario import nome_em_prosa as _np
 
@@ -181,6 +181,8 @@ def resolver_expressoes(exemplos, item, ia=True, passos=("notacao", "tabela", "c
                           ex.get("contexto", ""), lista=eh_lista(ex), comparar_com=ex["dados"].get("comparar_com"),
                           passos=passos, entradas=ex["dados"].get("entradas"), enunciado=ex.get("enunciado", ""))
     P.enunciado, P.objetivo = ex.get("enunciado", ""), ex.get("objetivo") or objetivo_padrao(formatar(E), s)
+    if pede_a_expressao(ex):   # o item pede a expressão: o quadro "O que vamos fazer" não a entrega
+        P.dados = f"entradas {', '.join(variaveis(E))}; a saída é {s}."
     P.meu_campos = [("expressao", texto), ("nome_da_saida", s)] + (
         [("formas_de_onda", "; ".join(f"{k} = {v}" for k, v in ex["dados"]["entradas"].items()))]
         if ex["dados"].get("entradas") else [])

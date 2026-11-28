@@ -10,7 +10,7 @@ De Morgan (T12), dois níveis, NAND-NAND, NOR-NOR, bolinha, CI 7400 / 7402.
 from __future__ import annotations
 
 from .painel import (Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_codigo, como_fazer_o_meu,
-                     exemplo_meu_expressao, tabela_html, _pl)
+                     exemplo_meu_expressao, tabela_html, _pl, pede_a_expressao)
 
 __all__ = ["resolver_nand_nor", "meu_nand_nor", "conferir_nand_nor", "painel_nand_nor", "CHAVES", "SECAO_CHAVE",
            "CAMPOS_MEU", "TEMA", "COTIDIANO"]
@@ -160,6 +160,8 @@ def resolver_nand_nor(exemplos, item, ia=True):
     P = painel_nand_nor(E, porta, ex.get("codigo", ""), rotulo_sem_codigo(ex), ex.get("origem", ""),
                         ex.get("contexto", ""), lista=eh_lista(ex), saida=s)
     P.enunciado, P.objetivo = ex.get("enunciado", ""), ex.get("objetivo") or objetivo_padrao(porta)
+    if pede_a_expressao(ex):   # o item pede a expressão: o quadro "O que vamos fazer" não a entrega (Fable 3)
+        P.dados = f"entradas {', '.join(variaveis(E))}; a saída é {s}; montar só com portas **{porta}**."
     P.meu_campos = [("expressao", str(ex["dados"].get("expressao"))), ("porta", porta)]
     abrir(P, ex, SECAO_CHAVE, ia, TEMA, COTIDIANO)
     return {"E": E, "porta": porta, "exemplo": ex, "painel": P}

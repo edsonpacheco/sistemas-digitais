@@ -13,8 +13,11 @@ Contrato completo (para migrar os outros notebooks): _agent/fable_ux/CONTRATO_PA
     P.aposta("Quantos grupos?", ["1", "2", "3", "4", "5", "6 ou mais"], certo="4")
     P.travar_apos("tente")     # itens de lista: os passos seguintes só aparecem no botão "Veja a resolução"
     apresentar(P, inicio="cobertura", ia=True, tema="Mapa de Karnaugh")
-        mostra o painel NA HORA e, depois, faz UMA chamada ao Gemini que narra todos os passos em linguagem de
-        calouro; a narração entra em cada passo quando chega (teto de 25 s; cache por item; se falhar, segue sem).
+        mostra o painel NA HORA, sem pedir nada à IA. Cada passo com texto ganha o botão "🤔 Não entendeu? IA,
+        explique de outro jeito": o clique faz UM pedido ao Gemini, só daquele passo, e a explicação abre numa caixa
+        logo abaixo dele. Cada clique traz um jeito novo (ANGULOS_IA) e leva as explicações anteriores com a ordem de
+        não repeti-las. Teto de 25 s por pedido; cache por (item, passo, tentativa); falha vira uma frase gentil.
+        O botão fala com o Python por google.colab.kernel.invokeFunction -> callback "sd_ia_passo" (ia_passo).
 
 Genérico (todo notebook migrado usa):
     escolher(exemplos, item) -> exemplo         aceita "10.3", "10.3 · Exercício resolvido 1", "m4.5"
@@ -24,8 +27,9 @@ Genérico (todo notebook migrado usa):
         da seção antiga ("6. ...") pela tabela_secao {6: "cobertura", ...}; item de lista abre sempre no 1
     abrir(P, ex, tabela_secao=None, ia=True, tema="", cotidiano=None) -> P
         passo inicial + aviso "O slide aponta para o passo k" + apresentar(); é o fim de todo resolver_<nb>
-    apresentar(P, inicio=1, ia=True, tema="", cotidiano=None)   cotidiano: os exemplos do dia a dia da regra 2 do
-        pedido à IA, trocados por assunto (ex.: "interruptor, lâmpada, vizinhos de carteira")
+    apresentar(P, inicio=1, ia=True, tema="", cotidiano=None)   ia: mostrar o botão da IA em cada passo;
+        cotidiano: os exemplos do dia a dia do pedido à IA, trocados por assunto ("interruptor, lâmpada, ...")
+    explicar_passo(pid_ou_P, k, tentativa) -> {"ok", "html", "tentativa"}   o que o clique no botão devolve
 O que é de cada notebook (resolver_<nb>, meu_<nb>, conferir_<nb>) mora em sd/painel_<assunto>.py
 (nb08: sd/painel_karnaugh.py).
 
@@ -45,12 +49,12 @@ import json
 import os
 import re
 
-__all__ = ["Painel", "apresentar", "narrar", "pedido_ia", "escolher", "ler_funcao", "eh_lista", "rotulo_sem_codigo",
+__all__ = ["Painel", "apresentar", "pedido_passo", "explicar_passo", "ia_passo", "escolher", "ler_funcao", "eh_lista", "pede_a_expressao", "rotulo_sem_codigo",
            "passo_inicial", "abrir", "guarda", "MEU_OPCAO", "eh_meu", "como_fazer_o_meu", "exemplo_meu_funcao",
            "exemplo_meu_expressao", "tabela_html", "etiqueta", "passo_enunciado", "html_indice", "seletor", "AJUDA_SELETOR", "LINHA_SALVA", "MEU_GRUPO",
            "html_ampulheta", "ampulheta",
            "grupo_padrao", "CORES_GRUPO", "LARANJA_FIG", "AZUL", "LARANJA", "VERDE", "LILAS",
-           "TETO_IA", "AVISO_IA", "COTIDIANO_PADRAO"]
+           "TETO_IA", "AVISO_IA", "COTIDIANO_PADRAO", "ANGULOS_IA", "ROTULO_BOTAO_IA", "MSG_IA"]
 
 # azul, roxo, ciano, índigo, oliva, vinho, cinza-escuro, preto: nenhuma é verde (= 1), vermelha ou laranja (= repare)
 CORES_GRUPO = ["#0072B2", "#AA4499", "#33BBEE", "#332288", "#997700", "#882255", "#555555", "#000000"]
@@ -163,12 +167,12 @@ class Painel:
         self.passos = []
         self._aposta = None
         self.trava = 0            # nº de passos visíveis antes do botão "Veja a resolução" (0 = sem trava)
-        self.ia_espera = False    # True: cada passo mostra "explicação em linguagem simples chegando…"
-        self.nota_ia = ""         # aviso discreto no rodapé (IA indisponível)
+        self.ia_botao = False     # True: cada passo com texto ganha o botão "IA, explique de outro jeito"
         self.rodape_extra = ""    # frase a mais no rodapé (nb08: "Cada grupo tem a mesma cor em todos os passos.")
 
     def passo(self, titulo, figura=None, feito="", porque="", repare="", detalhe="", secao="", marcas=(), alt="",
               resultado="", corpo_html="", chave="", narrar=True, topo_html=""):
+        """Um passo. narrar=False: o passo não ganha o botão da IA (enunciado, «Tente antes de ver»)."""
         figs = figura if isinstance(figura, (list, tuple)) else [figura]
         fig_html = "".join(f"<div class=\"sdp-umafig\">{_img(f, alt or titulo)}</div>" for f in figs if f is not None)
         _fecha_figuras()
@@ -280,7 +284,6 @@ class Painel:
                      f"aria-label=\"Passo {k}: {_h.escape(p['titulo'], quote=True)}\">{k}</button>")
         S.append("<label class=\"sdp-tudo\"><input type=\"checkbox\" class=\"sdp-chk\"> ver todos os passos</label>"
                  "</div>")
-        S.append("<div class=\"sdp-narr\" aria-live=\"polite\"></div>")   # narração inteira, se não der para separar
         for k, p in enumerate(self.passos, 1):
             tr = " sdp-tr" if trava and k > trava else ""
             S.append(f"<section class=\"sdp-passo{tr}\" data-k=\"{k}\">")
@@ -315,14 +318,15 @@ class Painel:
             if ap and k == revela:
                 S.append(f"<div class=\"sdp-aposta-res\" data-certo=\"{_h.escape(ap['certo'], quote=True)}\" "
                          f"aria-live=\"polite\"></div>")
-            if p["narrar"]:
-                esp = ("<span class=\"sdp-ia-esp\">explicação em linguagem simples chegando…</span>"
-                       if self.ia_espera else "")
-                S.append(f"<div class=\"sdp-ia-out\" data-k=\"{k}\" aria-live=\"polite\">{esp}</div>")
             if p["detalhe"]:
                 S.append(f"<details><summary>Ler a explicação completa deste passo</summary>{_md(p['detalhe'])}"
                          f"</details>")
-            S.append("</div></div></section>")
+            S.append("</div></div>")
+            if self.ia_botao and _tem_texto(p):   # o botão da IA: só com JavaScript (sem ele, não teria o que fazer)
+                S.append(f"<div class=\"sdp-ia\" data-k=\"{k}\"><button type=\"button\" class=\"sdp-ia-btn\" "
+                         f"data-k=\"{k}\" aria-expanded=\"false\">{_h.escape(ROTULO_BOTAO_IA)}</button>"
+                         "<div class=\"sdp-ia-cx\" aria-live=\"polite\" hidden></div></div>")
+            S.append("</section>")
         if self.meu_campos:
             linha = " · ".join(f"{c} = {v}" for c, v in self.meu_campos)
             S.append("<div class=\"sdp-outros\"><b>Quer tentar com outros números?</b> Estes são os dados deste item "
@@ -332,42 +336,17 @@ class Painel:
         S.append("<div class=\"sdp-rodape\">Cores: <b style=\"color:#1e7d32\">verde = 1</b>, "
                  "<b style=\"color:#666\">cinza = 0</b>, <b style=\"color:#b35c00\">laranja = repare aqui</b>. "
                  + (_h.escape(self.rodape_extra) + " " if self.rodape_extra else "")
-                 + "Tudo aqui foi calculado e conferido pelo programa."
-                 f"<span class=\"sdp-ia-nota\">{(' ' + _fmt(self.nota_ia)) if self.nota_ia else ''}</span></div>")
+                 + "Tudo aqui foi calculado e conferido pelo programa.</div>")
         S.append(f"<script>{_js(pid)}</script></div>")
         return "".join(S)
 
-    def entrega(self, res):
-        """Segunda saída (pequena): um script que põe a narração da IA dentro do painel já mostrado.
-        res = {"passos": {k: html}, "tudo": html, "aviso": texto}. Se o painel não estiver no mesmo documento,
-        a narração aparece aqui mesmo, num bloco só (nada se perde)."""
-        pid = self._id()
-        dados = json.dumps({"passos": {str(k): v for k, v in (res.get("passos") or {}).items()},
-                            "tudo": res.get("tudo") or "", "aviso": res.get("aviso") or "",
-                            "rot": AVISO_IA}, ensure_ascii=False).replace("</", "<\\/")
-        return (f"<div id=\"{pid}-ia\"></div><script>(function(){{var d={dados};var R=document.getElementById('{pid}');"
-                "var av='<div class=\"sdp-ia-av\">'+d.rot+'</div>';"
-                "function alt(){try{google.colab.output.resizeIframeToContent();}catch(e){}}"
-                f"if(!R){{var E=document.getElementById('{pid}-ia');var t=d.tudo;if(!t){{t='';for(var k in d.passos)"
-                "{t+='<p><b>Passo '+k+'.</b> '+d.passos[k]+'</p>';}}"
-                "if(t){E.innerHTML='<div style=\"font:16px/1.45 system-ui,Arial,sans-serif;color:#1b1b1b;"
-                "background:#f3effb;border-left:6px solid #5b3fa8;padding:8px 12px;max-width:1000px\">"
-                "<b>Em outras palavras</b>'+t+'<div style=\"font-size:12px;color:#555\">'+d.rot+'</div></div>';}"
-                "alt();return;}"
-                "var os=R.querySelectorAll('.sdp-ia-out');for(var i=0;i<os.length;i++){var t=d.passos[os[i].getAttribute("
-                "'data-k')];os[i].innerHTML=t?('<b class=\"sdp-ia-tit\">Em outras palavras</b>'+t+av):'';}"
-                "if(d.tudo){R.querySelector('.sdp-narr').innerHTML='<details open><summary>Em outras palavras: a "
-                "resolução inteira em linguagem simples</summary>'+d.tudo+av+'</details>';}"
-                "if(d.aviso){R.querySelector('.sdp-ia-nota').textContent=' '+d.aviso;}alt();})();</script>")
-
-    def pagina(self, inicio=1, narracao=None, escuro=False):
-        """Página inteira (para abrir no navegador, sem Colab). narracao: o mesmo dict de entrega()."""
+    def pagina(self, inicio=1, escuro=False):
+        """Página inteira (para abrir no navegador, sem Colab: o botão da IA responde com MSG_IA["fora"])."""
         fundo, cor = ("#1e1e1e", "#e3e3e3") if escuro else ("#f2f4f7", "#1b1b1b")
         return ("<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                 f"<title>{_h.escape(self.codigo)} · {_h.escape(self.titulo)}</title></head>"
-                f"<body style=\"margin:8px;background:{fundo};color:{cor}\">{self.html(inicio)}"
-                f"{self.entrega(narracao) if narracao else ''}</body></html>")
+                f"<body style=\"margin:8px;background:{fundo};color:{cor}\">{self.html(inicio)}</body></html>")
 
     def texto(self):
         """Versão só texto (terminal, leitor de tela sem HTML)."""
@@ -476,24 +455,29 @@ def _css(pid):
         f"{r} .sdp-aposta-res:empty{{display:none}}"
         f"{r} .sdp-aposta-res{{border-left:6px solid {AZUL};background:#eaf1fa;padding:6px 10px;margin:0 0 10px;"
         f"border-radius:0 6px 6px 0}}"
-        # narração da IA: lilás, sempre com o aviso discreto embaixo
-        f"{r} .sdp-ia-out:empty{{display:none}}"
-        f"{r} .sdp-ia-out{{border-left:6px solid {LILAS};background:#f3effb;padding:8px 12px;margin:0 0 10px;"
-        f"border-radius:0 6px 6px 0}}"
-        f"{r} .sdp-ia-out p{{margin:4px 0}}"
-        f"{r} .sdp-ia-tit{{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:{LILAS}}}"
+        # o botão da IA e a caixa que abre logo abaixo do passo (lilás, com o aviso embaixo)
+        f"{r} .sdp-ia{{display:none;margin:12px 0 0}}"
+        f"{r}.sdp-js .sdp-ia{{display:block}}"
+        f"{r} .sdp-ia-btn{{min-height:44px;padding:8px 16px;font-size:16px;font-weight:700;border-radius:22px;"
+        f"border:2px solid {LILAS};background:#f3effb;color:{LILAS};cursor:pointer;max-width:100%;text-align:left}}"
+        f"{r} .sdp-ia-btn:hover{{background:{LILAS};color:#fff}}"
+        f"{r} .sdp-ia-btn:disabled{{border-color:#c9bfe3;background:#f6f3fb;color:#6d6580;cursor:progress}}"
+        f"{r} .sdp-ia-cx{{border-left:6px solid {LILAS};background:#f3effb;padding:8px 12px;margin:8px 0 0;"
+        f"border-radius:0 8px 8px 0}}"
+        f"{r} .sdp-ia-cx[hidden]{{display:none}}"
+        f"{r} .sdp-ia-cx details{{background:transparent;border:0;border-bottom:1px solid #ddd3f0;border-radius:0;"
+        f"padding:4px 0;margin:0}}"
+        f"{r} .sdp-ia-cx summary{{color:{LILAS};font-size:14px}}"
+        f"{r} .sdp-ia-cx details:not([open]) summary{{color:#6d6580;font-weight:400}}"
+        f"{r} .sdp-ia-txt p{{margin:6px 0}}"
+        f"{r} .sdp-ia-msg{{color:#4a5564;font-style:italic}}"
         f"{r} .sdp-ia-esp{{color:#4a5564;font-size:14px;font-style:italic}}"
         f"{r} .sdp-ia-esp::before{{content:'\\23F3';display:inline-block;margin-right:6px;font-style:normal;"
         f"animation:sdpgira2 1.6s ease-in-out infinite}}"
         f"@keyframes sdpgira2{{0%{{transform:rotate(0)}}45%{{transform:rotate(180deg)}}100%{{transform:rotate(180deg)}}}}"
         f"@media (prefers-reduced-motion:reduce){{{r} .sdp-ia-esp::before{{animation:none}}}}"
-        f"{r} .sdp-ia-av{{font-size:12px;color:#5d6673;margin-top:4px}}"
-        f"{r} .sdp-narr:empty{{display:none}}"
-        f"{r} .sdp-narr{{padding:8px 16px 0}}"
-        f"{r} .sdp-narr details{{border-color:{LILAS};background:#f3effb}}"
-        f"{r} .sdp-narr summary{{color:{LILAS}}}"
+        f"{r} .sdp-ia-av{{font-size:12px;color:#5d6673;margin-top:6px}}"
         f"{r} .sdp-rodape{{font-size:13px;color:#4a5564;padding:8px 16px;background:#f6f8fb}}"
-        f"{r} .sdp-ia-nota{{color:#5d6673}}"
         f"{r} .sdp-livre{{font-size:15px;overflow-x:auto}}"
         f"{r} pre{{white-space:pre-wrap;font-size:14px}}"
         f"@media (max-width:520px){{{r} .sdp-nav button{{font-size:15px}}{r} .sdp-tudo{{margin-left:0;flex-basis:100%}}"
@@ -504,7 +488,8 @@ def _css(pid):
 
 
 def _js(pid):
-    # Sem dependências e sem falar com o Colab: só mostra e esconde.
+    # Sem dependências. Só o botão da IA fala com o Colab (google.colab.kernel.invokeFunction); o resto só mostra e
+    # esconde, e continua funcionando se a sessão cair.
     return (
         "(function(){var R=document.getElementById('%s');if(!R)return;R.classList.add('sdp-js');"
         "var ps=R.querySelectorAll('.sdp-passo'),n=ps.length,k=parseInt(R.getAttribute('data-inicio')||'1',10)-1,"
@@ -537,98 +522,166 @@ def _js(pid):
         "res.innerHTML=ok?'<b>Aposta:</b> voc\\u00ea apostou '+v+' e acertou.':'<b>Aposta:</b> voc\\u00ea apostou '+v+"
         "'; o resultado \\u00e9 '+certo+'. Volte aos passos e veja onde a intui\\u00e7\\u00e3o e a conta se separaram.';"
         "alt();});})(bs[b]);}}"
-        # se a narração não chegar (sessão caiu no meio), o aviso "chegando" some sozinho
-        "setTimeout(function(){var es=R.querySelectorAll('.sdp-ia-esp');for(var i=0;i<es.length;i++){"
-        "es[i].parentNode.innerHTML='';}alt();},45000);"
-        "ir(k);})();" % pid
+        "%s"
+        "ir(k);})();" % (pid, _js_ia())
     )
 
 
-# --------------------------------------------------------------------------------------------- narração por IA
-AVISO_IA = "explicação gerada por IA: pode errar; o passo a passo é o que vale"
-TETO_IA = 25.0     # segundos
-_IA = {"desligada": False, "motivo": "", "avisou": False, "falhas": 0, "falsa": None, "cache": {}}
+# --------------------------------------------------------------------------------------------- IA sob demanda
+# Abrir um item NÃO pede nada à IA. Cada passo com texto tem o botão ROTULO_BOTAO_IA; o clique chama, pelo
+# JavaScript do cartão, google.colab.kernel.invokeFunction("sd_ia_passo", [pid, k, tentativa]) -> ia_passo(), que
+# faz UM pedido ao Gemini só daquele passo e devolve o HTML da explicação. Fora do Colab (GitHub, pytest, varredura,
+# saída salva) o botão aparece, e a resposta é a frase MSG_IA["fora"].
+ROTULO_BOTAO_IA = "🤔 Não entendeu? IA, explique de outro jeito"
+AVISO_IA = "A IA pode errar; o passo calculado pelo programa é o que vale."
+TETO_IA = 25.0      # segundos por pedido
+PAUSA_IA = 60.0     # depois de duas falhas seguidas, o clique responde na hora com MSG_IA["falha"] por 60 s
+NOME_CALLBACK_IA = "sd_ia_passo"
+COTIDIANO_PADRAO = "interruptor, lâmpada, vizinhos de carteira"
+
+# Um jeito diferente a cada clique: (nome curto, que aparece no título da explicação; instrução ao modelo).
+ANGULOS_IA = [
+    ("com uma comparação do dia a dia",
+     "Explique com UMA comparação do dia a dia ({cotidiano}, ou outra situação bem concreta). Mostre como a situação "
+     "funciona igual a este passo e depois volte ao passo, com as palavras dele."),
+    ("em câmera lenta",
+     "Explique o passo em câmera lenta: divida o que foi feito em pedacinhos bem pequenos, na ordem em que acontecem, "
+     "e diga o que se olha em cada pedacinho e por quê."),
+    ("com outros números",
+     "Mostre o mesmo raciocínio num exemplo menor e mais fácil, com outros números ou outras letras. Avise com todas "
+     "as letras que é OUTRO exemplo, faça nele o mesmo tipo de passo e diga no fim onde ele se parece com este passo."),
+    ("o erro mais comum aqui",
+     "Conte qual é o engano que um calouro mais costuma cometer neste passo, por que ele parece certo e como perceber "
+     "que está errado. Termine com o jeito certo, que é o que o programa fez."),
+]
+
+MSG_IA = {
+    "fora": "A explicação por IA só funciona dentro do Google Colab, com a sua conta Google conectada. O passo "
+            "calculado acima já está completo.",
+    "falha": "A IA não respondeu agora (pode ser o limite de uso do Colab ou a internet). Tente de novo daqui a "
+             "pouco; o passo calculado acima já está completo.",
+    "sessao": "Não consegui falar com o Colab: a sessão pode ter reiniciado. Aperte ▶ na célula «Resolução passo a "
+              "passo» e tente de novo; o passo calculado acima já está completo.",
+    "demora": "A IA está demorando demais. Tente de novo daqui a pouco; o passo calculado acima já está completo.",
+}
+
+_IA = {"falsa": None, "cache": {}, "falhas": 0, "pausa_ate": 0.0, "motivo": "", "chamadas": 0}
+_PAINEIS = {}       # pid -> o que o pedido usa (só texto, sem figura); os 80 últimos painéis mostrados
+_MAX_PAINEIS = 80
 
 
 def _limpo(t):
     return re.sub(r"[*`]", "", str(t or "")).strip()
 
 
-COTIDIANO_PADRAO = "interruptor, lâmpada, vizinhos de carteira"
+def _tem_texto(p):
+    """O passo tem o que explicar? (a IA só lê os textos curtos; passo do enunciado e "Tente antes" ficam sem botão)"""
+    return bool(p.get("narrar", True)) and any(p.get(c) for c in ("feito", "porque", "repare", "resultado"))
 
 
-def pedido_ia(P, tema="", cotidiano=None):
-    """O texto do pedido ao Gemini: UM pedido por item, com todos os passos, e um marcador por passo na resposta."""
+def _leve(P, tema="", cotidiano=None):
+    """O que o pedido de um passo usa: o problema e os textos curtos de cada passo (nada de figura)."""
+    if isinstance(P, dict):
+        return P
+    return {"codigo": P.codigo, "titulo": P.titulo, "enunciado": P.enunciado, "contexto": P.contexto,
+            "dados": P.dados, "tema": str(tema or ""), "cotidiano": cotidiano or COTIDIANO_PADRAO,
+            "passos": [{c: p.get(c) for c in ("titulo", "feito", "porque", "repare", "resultado", "marcas", "narrar")}
+                       for p in P.passos]}
+
+
+def _guardar(P, tema="", cotidiano=None):
+    pid = P._id()
+    _PAINEIS.pop(pid, None)
+    _PAINEIS[pid] = _leve(P, tema, cotidiano)
+    while len(_PAINEIS) > _MAX_PAINEIS:
+        _PAINEIS.pop(next(iter(_PAINEIS)))
+    return pid
+
+
+def angulo_ia(tentativa):
+    """(nome curto, instrução) do jeito da tentativa t: 1 comparação, 2 câmera lenta, 3 outros números, 4 o erro
+    comum; da 5ª em diante recomeça a volta, pedindo comparação, exemplo e palavras diferentes das anteriores."""
+    t = max(1, int(tentativa))
+    nome, instr = ANGULOS_IA[(t - 1) % len(ANGULOS_IA)]
+    volta = (t - 1) // len(ANGULOS_IA)
+    if volta:
+        instr += (f" É a {volta + 1}ª vez que este jeito aparece para este passo: use uma comparação, um exemplo e "
+                  "palavras diferentes de todas as explicações já dadas.")
+    return nome, instr
+
+
+def pedido_passo(P, k, tentativa=1, anteriores=(), tema="", cotidiano=None):
+    """O texto do pedido de UM passo: o problema (o enunciado, como no quadro "O que vamos fazer"; nunca o contexto
+    quando há enunciado, porque o contexto do registro às vezes traz a resposta), o passo k, o jeito da tentativa e
+    as explicações já dadas, com a ordem de não repeti-las. Os outros passos não vão (não adianta o resto)."""
+    d = _leve(P, tema, cotidiano)
+    cot = cotidiano or d.get("cotidiano") or COTIDIANO_PADRAO
+    p = d["passos"][int(k) - 1]
+    n = len(d["passos"])
+    nome, instr = angulo_ia(tentativa)
+    regra_numeros = ("4. Não mude nenhum resultado deste problema, não acrescente nem pule passos e não adiante os "
+                     "passos seguintes. Copie as expressões e os números deste problema exatamente como estão.")
+    if nome == "com outros números":
+        regra_numeros += (" Neste jeito você pode usar outros números, mas só no exemplo menor, separado, e avisando "
+                          "que é outro exemplo; faça nele uma conta bem curta.")
     L = [
-        "Você vai explicar uma resolução para um aluno do primeiro período de Engenharia Elétrica. É a primeira "
-        "disciplina técnica dele e ele nunca viu álgebra booleana.",
-        "Abaixo estão os passos que um programa JÁ FEZ e JÁ CONFERIU. Reescreva cada passo em linguagem simples, como "
-        "um colega mais velho explicaria, em português do Brasil.",
+        "Você vai explicar UM passo de uma resolução para um aluno do primeiro período de Engenharia Elétrica. É a "
+        "primeira disciplina técnica dele e ele nunca viu álgebra booleana.",
+        "Um programa JÁ FEZ e JÁ CONFERIU o passo abaixo. O aluno leu e apertou o botão \"Não entendeu? IA, explique "
+        "de outro jeito\". Explique este passo de novo, em português do Brasil, como um colega mais velho explicaria.",
+        f"Jeito desta vez (tentativa {int(tentativa)}): {instr.format(cotidiano=cot)}",
         "Regras:",
-        "1. Frases curtas. No máximo 60 palavras por passo.",
-        f"2. Quando ajudar, use um exemplo do dia a dia ({cotidiano or COTIDIANO_PADRAO}). No máximo um por "
-        "passo.",
-        "3. Use só os termos técnicos que aparecem no texto dos passos abaixo. Não introduza nenhum termo novo.",
-        "4. Não calcule nada novo, não mude nenhum resultado, não acrescente nem pule passos. Copie expressões e "
-        "números exatamente como estão.",
+        "1. Frases curtas. No máximo 100 palavras.",
+        f"2. Quando ajudar, use exemplos do dia a dia ({cot}).",
+        "3. Use só os termos técnicos que aparecem no problema e no passo abaixo. Não introduza nenhum termo novo.",
+        regra_numeros,
         "5. Não use travessão. Não use títulos, listas nem negrito.",
-        "6. Formato obrigatório: comece o texto de cada passo com uma linha que contém só o marcador [[PASSO k]], com "
-        "o número do passo. Não escreva nada antes do primeiro marcador nem depois do último passo.",
-        "",
-        f"Assunto: {_limpo(tema) or _limpo(P.titulo)}",
-        f"Problema: {_limpo(P.contexto)} {_limpo(P.dados)}".strip(),
-        "",
+        "6. Escreva só a explicação: sem saudação, sem repetir o enunciado e sem dizer que é uma IA.",
     ]
-    for k, p in enumerate(P.passos, 1):
-        if not p["narrar"]:
-            continue
-        L.append(f"[[PASSO {k}]] {_limpo(p['titulo'])}")
-        for rot, c in (("Resultado", "resultado"), ("O que foi feito", "feito"), ("Por quê", "porque"),
-                       ("Repare", "repare")):
-            if p[c]:
-                L.append(f"{rot}: {_limpo(p[c])}")
-        if p["marcas"]:
-            L.append("Itens: " + "; ".join(" ".join(str(x) for x in m[1:] if x) for m in p["marcas"]))
-        L.append("")
+    ants = [a for a in anteriores if a]
+    if ants:
+        L.append("7. O aluno já leu as explicações abaixo e ainda não entendeu. Não repita nenhuma delas: nem a "
+                 "comparação, nem o exemplo, nem as frases. Ache outro caminho.")
+        for i, a in enumerate(ants, 1):
+            L.append(f"Explicação já dada {i}: {_limpo(a)}")
+    L += [
+        "",
+        f"Assunto: {_limpo(d.get('tema')) or _limpo(d.get('titulo'))}",
+        f"Problema: {_limpo(d.get('enunciado') or d.get('contexto'))}",
+    ] + ([f"Dados: {_limpo(d.get('dados'))}"] if _limpo(d.get("dados")) else []) + [
+        "",
+        f"Passo {int(k)} de {n}: {_limpo(p.get('titulo'))}",
+    ]
+    for rot, c in (("Resultado", "resultado"), ("O que foi feito", "feito"), ("Por quê", "porque"),
+                   ("Repare", "repare")):
+        if p.get(c):
+            L.append(f"{rot}: {_limpo(p[c])}")
+    if p.get("marcas"):
+        L.append("Itens: " + "; ".join(" ".join(str(x) for x in m[1:] if x) for m in p["marcas"]))
     return "\n".join(L).strip()
 
 
-def _separar(texto, numeros):
-    """Resposta do modelo -> {k: texto} se TODOS os passos pedidos vieram marcados; senão None (mostra inteiro)."""
-    for padrao in (r"\[\[\s*PASSO\s*(\d+)\s*\]\]", r"(?im)^[\s#*>\-]*\[?\s*PASSO\s+(\d+)\s*\]?\s*[:.)\-]?\**"):
-        partes = re.split(padrao, texto)
-        if len(partes) < 3:
-            continue
-        d = {}
-        for i in range(1, len(partes) - 1, 2):
-            t = partes[i + 1].strip().strip("*").lstrip(":.- \n").strip()
-            if t:
-                d.setdefault(int(partes[i]), t)
-        if all(k in d for k in numeros):
-            return {k: d[k] for k in numeros}
-    return None
-
-
 def _ia_possivel():
-    if _IA["desligada"]:
-        return False
     if _IA["falsa"] is not None:
         return True
     try:
         from google.colab import ai  # noqa: F401
         return True
     except Exception:
-        _IA["desligada"], _IA["motivo"] = True, "fora do Colab"
+        _IA["motivo"] = "fora do Colab"
         return False
 
 
 def _chamar_ia(pedido):
     """Uma chamada, com teto de tempo. Devolve o texto ou None; nunca levanta erro."""
+    import time
+
     def chamar():
         if _IA["falsa"] is not None:
             return _IA["falsa"](pedido)
         from google.colab import ai
         return ai.generate_text(pedido)
+    _IA["chamadas"] += 1
     ex = _cf.ThreadPoolExecutor(max_workers=1)
     try:
         r = ex.submit(chamar).result(timeout=TETO_IA)
@@ -642,52 +695,120 @@ def _chamar_ia(pedido):
     except Exception as e:  # cota, rede, login, demora
         _IA["falhas"] += 1
         _IA["motivo"] = type(e).__name__
-        if _IA["falhas"] >= 2:      # duas seguidas: não insiste mais nesta sessão
-            _IA["desligada"] = True
+        if _IA["falhas"] >= 2:      # duas seguidas: um minuto sem insistir (o clique responde na hora)
+            _IA["pausa_ate"], _IA["falhas"] = time.monotonic() + PAUSA_IA, 0
         return None
     finally:
         ex.shutdown(wait=False)
 
 
-def _aviso_uma_vez(texto):
-    if _IA["avisou"]:
-        return ""
-    _IA["avisou"] = True
-    return texto
+def _msg(chave, t=1):
+    return {"ok": False, "html": f"<p class=\"sdp-ia-msg\">{_h.escape(MSG_IA[chave])}</p>", "tentativa": int(t)}
 
 
-def narrar(P, tema="", cotidiano=None):
-    """Faz o pedido (ou usa o cache do item) e devolve {"passos": {k: html}, "tudo": html, "aviso": str}."""
-    pedido = pedido_ia(P, tema, cotidiano)
-    chave = hashlib.md5(pedido.encode()).hexdigest()
+def explicar_passo(alvo, k, tentativa=1, tema="", cotidiano=None):
+    """O que o clique no botão do passo k devolve: {"ok": bool, "html": str, "tentativa": t}. alvo: o pid do cartão
+    (o que o JavaScript manda) ou o próprio Painel. Cache por (item, passo, tentativa): repetir o clique depois de
+    trocar de item e voltar devolve, na mesma ordem, as explicações já recebidas, sem novo pedido."""
+    import time
+    try:
+        k, t = int(k), max(1, int(tentativa))
+    except (TypeError, ValueError):
+        return _msg("falha")
+    if isinstance(alvo, Painel):
+        pid = alvo._id()
+        d = _PAINEIS.get(pid) or _leve(alvo, tema, cotidiano)
+    else:
+        pid = str(alvo or "")
+        d = _PAINEIS.get(pid)
+    if d is None:
+        return _msg("sessao", t)
+    if not (1 <= k <= len(d["passos"])) or not _tem_texto(d["passos"][k - 1]):
+        return _msg("falha", t)
+    chave = (pid, k, t)
     r = _IA["cache"].get(chave)
     if r is None:
-        r = _chamar_ia(pedido)
-        if r:
-            _IA["cache"][chave] = r
-    if not r:
-        return {"passos": {}, "tudo": "", "aviso": _aviso_uma_vez(
-            "A explicação por IA não respondeu agora; o passo a passo acima já é a explicação completa.")}
-    r = r.replace("—", ", ").replace(" – ", ", ")
-    numeros = [k for k, p in enumerate(P.passos, 1) if p["narrar"]]
-    d = _separar(r, numeros)
-    if d:
-        return {"passos": {k: _md(t) for k, t in d.items()}, "tudo": "", "aviso": ""}
-    inteiro = re.sub(r"\[\[\s*PASSO\s*(\d+)\s*\]\]", r"\n\nPasso \1. ", r)
-    return {"passos": {}, "tudo": _md(inteiro), "aviso": ""}
+        if not _ia_possivel():
+            return _msg("fora", t)
+        if time.monotonic() < _IA["pausa_ate"]:
+            return _msg("falha", t)
+        anteriores = [_IA["cache"][(pid, k, j)] for j in range(1, t) if (pid, k, j) in _IA["cache"]]
+        r = _chamar_ia(pedido_passo(d, k, t, anteriores))
+        if not r:
+            return _msg("falha", t)
+        r = r.replace("—", ", ").replace(" – ", ", ")
+        _IA["cache"][chave] = r
+    return {"ok": True, "html": _md(r), "tentativa": t}
+
+
+def ia_passo(pid, k, tentativa=1):
+    """O callback que o botão chama no Colab (registrado como "sd_ia_passo"). Nunca levanta erro."""
+    try:
+        res = explicar_passo(pid, k, tentativa)
+    except Exception:
+        res = _msg("falha")
+    try:
+        from IPython.display import JSON
+        return JSON(res)
+    except Exception:
+        return res
+
+
+def _registrar_ia():
+    """Liga o nome "sd_ia_passo" a ia_passo (a cada painel mostrado: vale também depois de rodar a célula de novo,
+    quando o preparo recarrega o pacote). Fora do Colab não faz nada."""
+    try:
+        from google.colab import output
+        output.register_callback(NOME_CALLBACK_IA, ia_passo)
+        return True
+    except Exception:
+        return False
+
+
+def _js_ia():
+    """O JavaScript do botão (nomes com prefixo ia: o _js já usa msg, b, i... no mesmo escopo): um clique = um pedido, com o número da tentativa; a explicação nova entra em cima, as
+    anteriores ficam recolhidas logo abaixo, e o aviso fica no pé da caixa."""
+    dados = json.dumps({"nomes": [a[0] for a in ANGULOS_IA], "msg": MSG_IA, "av": AVISO_IA, "cb": NOME_CALLBACK_IA},
+                       ensure_ascii=True).replace("</", "<\\/")
+    return (
+        "var IA=" + dados + ";var iaCont={};"
+        "function iaEsc(t){var e=document.createElement('div');e.textContent=t;return e.innerHTML;}"
+        "function iaMsg(c){return '<p class=\"sdp-ia-msg\">'+iaEsc(IA.msg[c])+'</p>';}"
+        "var iaBts=R.querySelectorAll('.sdp-ia-btn');"
+        "for(var ib=0;ib<iaBts.length;ib++){(function(bt){var rot=bt.innerHTML;bt.addEventListener('click',function(){"
+        "if(bt.disabled)return;var k=bt.getAttribute('data-k'),cx=bt.parentNode.querySelector('.sdp-ia-cx');"
+        "var t=(iaCont[k]||0)+1,nome=IA.nomes[(t-1)%IA.nomes.length];"
+        "var fs=cx.querySelectorAll('.sdp-ia-falha');for(var i=0;i<fs.length;i++){cx.removeChild(fs[i]);}"
+        "var ab=cx.querySelectorAll('details');for(var i=0;i<ab.length;i++){ab[i].open=false;}"
+        "var nova=document.createElement('details');nova.className='sdp-ia-uma';nova.open=true;"
+        "nova.innerHTML='<summary>Explica\\u00e7\\u00e3o '+t+' da IA: '+iaEsc(nome)+'</summary><div class=\"sdp-ia-txt\">"
+        "<span class=\"sdp-ia-esp\">A IA est\\u00e1 escrevendo outra explica\\u00e7\\u00e3o\\u2026</span></div>';"
+        "cx.insertBefore(nova,cx.firstChild);"
+        "if(!cx.querySelector('.sdp-ia-av')){var av=document.createElement('div');av.className='sdp-ia-av';"
+        "av.textContent=IA.av;cx.appendChild(av);}"
+        "cx.hidden=false;bt.setAttribute('aria-expanded','true');bt.disabled=true;"
+        "bt.innerHTML='\\u23F3 A IA est\\u00e1 pensando\\u2026';alt();var feito=false;"
+        "function fim(h,ok){if(feito)return;feito=true;nova.querySelector('.sdp-ia-txt').innerHTML=h;"
+        "if(ok){iaCont[k]=t;}else{nova.classList.add('sdp-ia-falha');nova.querySelector('summary').textContent='Sem resposta da IA desta vez';}bt.disabled=false;bt.innerHTML=rot;alt();}"
+        "var G=window.google&&google.colab&&google.colab.kernel;"
+        "if(!G||!G.invokeFunction){fim(iaMsg('fora'),false);return;}"
+        "var vence=setTimeout(function(){fim(iaMsg('demora'),false);},40000);"
+        "try{G.invokeFunction(IA.cb,[R.id,parseInt(k,10),t],{}).then(function(r){clearTimeout(vence);"
+        "var d=r&&r.data&&r.data['application/json'];if(d&&d.html){fim(d.html,!!d.ok);}else{fim(iaMsg('sessao'),false);}"
+        "},function(){clearTimeout(vence);fim(iaMsg('sessao'),false);});}"
+        "catch(e){clearTimeout(vence);fim(iaMsg('sessao'),false);}"
+        "});})(iaBts[ib]);}"
+    )
 
 
 def apresentar(P, inicio=1, ia=True, tema="", cotidiano=None):
-    """Mostra o painel na hora; se a IA estiver ligada e disponível, a narração chega depois (uma chamada)."""
-    from .explica import mostrar_html
-    quer = bool(ia)
-    salva = bool(os.environ.get("SD_SAIDA_SALVA"))   # o build grava a saída do 1º item: sem aviso de IA nela
-    P.ia_espera = quer and not salva and _ia_possivel()
-    if quer and not P.ia_espera and not salva:
-        P.nota_ia = _aviso_uma_vez("A explicação por IA só aparece no Google Colab, com a conta Google conectada.")
+    """Mostra o painel na hora. NÃO pede nada à IA: com ia=True, cada passo com texto ganha o botão
+    ROTULO_BOTAO_IA, e o pedido (de um passo só) sai quando o aluno clica."""
+    P.ia_botao = bool(ia)
+    if P.ia_botao:
+        _guardar(P, tema, cotidiano)
+        _registrar_ia()
     P.mostrar(inicio)
-    if P.ia_espera:
-        mostrar_html(P.entrega(narrar(P, tema, cotidiano)), "")
     return P
 
 
@@ -771,6 +892,19 @@ def ler_funcao(variaveis, funcao, irrelevantes="", max_vars=5):
     return d, como
 
 
+
+
+# o enunciado pede a própria expressão (do circuito, da frase ou da linha): então a linha "Dados" do quadro "O que
+# vamos fazer" não pode mostrá-la, senão o quadro entrega a resposta antes da resolução (Fable 3)
+_PEDE_EXPRESSAO = re.compile(r"escreva (?:a|uma) (?:expressão|regra)|escreva a expressão|escreva a regra|"
+                             r"escreva a saída de cada porta|escreva o mintermo|expressão de cada frase|"
+                             r"qual das duas ligações|do circuito à expressão", re.I)
+
+
+def pede_a_expressao(ex):
+    """True se o item pede que o aluno ESCREVA a expressão (o dado do registro é a resposta)."""
+    ex = ex or {}
+    return bool(_PEDE_EXPRESSAO.search(" ".join(str(ex.get(k) or "") for k in ("enunciado", "rotulo"))))
 
 
 def eh_lista(ex):
@@ -931,7 +1065,7 @@ def seletor(exemplos, item, resolver, ia=True, _widgets=None, _display=None):
     resolver(exemplos, item, ia) é o resolver_<nb> do notebook. Devolve o ATUAL do item inicial; a cada troca, o
     ATUAL do espaço de nomes do aluno é atualizado (as células "Confira" e "Para ir além" passam a valer para ele).
     O painel NÃO fica dentro de um widget: fica numa saída comum com display_id, que o callback atualiza
-    (update_display_data), e a narração da IA chega na mesma saída. Sem widgets (build que grava a saída, varredura,
+    (update_display_data); o botão da IA de cada passo responde dentro do próprio cartão. Sem widgets (build que grava a saída, varredura,
     fora do notebook): mostra só o painel do item inicial; na saída gravada, com a linha "Aperte ▶ uma vez..."."""
     from .explica import mostrar_html, _DESTINO
     from .cenario import caixa, _mensagem
@@ -1000,7 +1134,7 @@ def seletor(exemplos, item, resolver, ia=True, _widgets=None, _display=None):
         ver, indice, extra = None, None, []
     display(W.VBox(([gx] if dois_niveis else []) + [cx, linha_cod, ajuda] + extra))
     saida = display(HTML(""), display_id=True)    # a área do cartão: uma saída comum, atualizada no lugar
-    saida2 = display(HTML(""), display_id=True)   # o que chega depois (narração da IA): não redesenha o cartão
+    saida2 = display(HTML(""), display_id=True)   # o que vem depois do cartão (2º painel, aviso): não o redesenha
     partes, extras = [], []
 
     def destino(html):
