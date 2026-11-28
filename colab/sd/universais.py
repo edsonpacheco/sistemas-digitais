@@ -228,6 +228,15 @@ CIS_74 = {"NAND2": ("7400", 4), "NAND3": ("7410", 3), "NAND4": ("7420", 2), "NAN
           "OR2": ("7432", 4), "NOT": ("7404", 6), "XOR2": ("7486", 4)}
 
 
+def _portas_txt(k, n):
+    """'NAND2', 4 -> '4 portas NAND de 2 entradas'; 'NOT', 1 -> '1 inversor' (o nome que as aulas e o CIS.md usam)."""
+    if k == "NOT":
+        return f"{n} {'inversor' if n == 1 else 'inversores'}"
+    base = "".join(ch for ch in k if ch.isalpha())
+    ent = "".join(ch for ch in k if ch.isdigit()) or "2"
+    return f"{n} {'porta' if n == 1 else 'portas'} {base} de {ent} entradas"
+
+
 def estimar_cis(contagem):
     """Quantos CIs 74xx para as portas contadas. Porta sem CI direto: NAND de 5 a 8 entradas usa o 7430;
     E/OU/XOR de muitas entradas viram uma cascata de portas de 2 entradas (k entradas = k - 1 portas)."""
@@ -255,7 +264,7 @@ def estimar_cis(contagem):
         q = math.ceil(n / cap)
         por_ci[ci] = por_ci.get(ci, 0) + q
         total += q
-        partes.append(f"{q}× {ci} ({n} {k}, {cap} por CI)")
+        partes.append(f"{q}× {ci} ({_portas_txt(k, n)}; cabem {cap} por CI)")
     return {"total": total, "descricao": "; ".join(partes) if partes else "nenhum (só fios)", "por_ci": por_ci}
 
 
@@ -282,10 +291,12 @@ def conferir_so_nand(resposta, gabarito, tipo="NAND", mostrar=True):
         problemas.append(f"há {'produto' if tipo.upper() == 'NAND' else 'soma'} sem a barra em cima, ou seja, uma porta "
                          f"{'AND' if tipo.upper() == 'NAND' else 'OR'}: {', '.join(soltos[:3])}")
     if problemas:
-        msg = "Quanto a usar só " + tipo + ": " + "; ".join(problemas) + "."
+        msg = "; ".join(problemas) + "."
+        msg = msg[0].upper() + msg[1:]
         if mostrar:
-            caixa(msg, "erro", "Ainda não é só " + tipo + ".")
+            caixa(msg, "erro", "A expressão ainda não usa só " + tipo + ":")
         return Conferencia(False, c.mensagem + " " + msg, c.linhas_erradas)
     if mostrar and c.certo:
-        caixa(f"E só usa portas {tipo} (inversores contam como {tipo} com as entradas ligadas).", "ok", "Só " + tipo + ":")
+        caixa(f"A expressão usa só portas {tipo} (o inversor conta: é uma {tipo} com as duas entradas ligadas "
+              f"juntas).", "ok", "Só " + tipo + ":")
     return c

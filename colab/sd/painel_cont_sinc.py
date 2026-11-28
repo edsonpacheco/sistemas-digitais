@@ -121,7 +121,7 @@ def painel_cont_sinc(seq, ff="JK", nao_usados="irrelevante", codigo="", titulo="
             feito="Para cada flip-flop olhamos o seu bit ir de Q a Q+ e escrevemos a entrada que faz isso.",
             porque=f"A **tabela de excitação** do {ff} responde: para ir de Q a Q+, o que pôr na entrada?",
             repare=("No JK sobram muitos X: eles ajudam a simplificar os mapas." if ff == "JK" else
-                    "No D, a entrada é simplesmente o próximo valor do bit." if ff == "D" else
+                    "No D, a entrada é o próprio valor seguinte do bit: a coluna D repete a coluna Q+." if ff == "D" else
                     "No T, a entrada é 1 quando o bit muda." if ff == "T" else "No SR também aparecem X."))
     # Etapa 4: um mapa por passo
     entradas = Pj.extra["entradas"]
@@ -213,8 +213,12 @@ def painel_cont_sinc(seq, ff="JK", nao_usados="irrelevante", codigo="", titulo="
     if livres:
         P.aposta("algum estado não usado vai ficar preso fora da contagem?", ["sim", "não"],
                  certo="sim" if trava else "não", revela_em=P.indice("nao_usados"))
-    else:
-        P.aposta("quantos flip-flops?", ["1", "2", "3", "4", "5"], certo=str(n), revela_em=P.indice("sequencia"))
+    else:       # sem estados não usados: uma aposta que o aluno resolve olhando a sequência (antes era "quantos
+        # flip-flops?", revelada no próprio passo 1, com a resposta escrita ao lado dos botões)
+        muda = sum(1 for i, s in enumerate(seq) if (s ^ seq[(i + 1) % len(seq)]) & 1)
+        ops = sorted({0, len(seq) // 4, len(seq) // 2, len(seq), muda})
+        P.aposta(f"num ciclo completo ({len(seq)} bordas), em quantas delas o bit {VQ[-1]}, o da direita, muda?",
+                 [str(o) for o in ops], certo=str(muda), revela_em=P.indice("transicao"))
     return P, {"Pj": Pj, "seq": seq, "ff": ff, "n": n, "nomes": NOMES, "nao_usados": nao_usados}
 
 
@@ -316,7 +320,8 @@ def resolver_cont_sinc(exemplos, item, ia=True):
     ex = escolher(exemplos, item)
     if ex.get("meu"):
         como_fazer_o_meu(CAMPOS_MEU, {"sequencia": "0, 1, 3, 7, 6, 4", "flip_flop": "JK",
-                                      "nao_usados": "tanto faz (X)", "destinos": ""})
+                                      "nao_usados": "tanto faz (X)", "destinos": ""},
+                         nota_exemplo="uma sequência de 6 estados, para copiar")
         return {"meu_pendente": True, "exemplos": exemplos}
     d = ex["dados"]
     sec = str(ex.get("secao", ""))
@@ -350,10 +355,29 @@ def meu_cont_sinc(sequencia="", flip_flop="JK", nao_usados="tanto faz (X)", dest
     if not str(sequencia or "").strip():
         como_fazer_o_meu(CAMPOS_MEU, {"sequencia": "0, 1, 3, 7, 6, 4", "flip_flop": "JK",
                                       "nao_usados": "tanto faz (X)", "destinos": ""},
-                         motivo="Escreva a sequência no campo sequencia.")
+                         motivo="Escreva a sequência no campo sequencia.",
+                         nota_exemplo="uma sequência de 6 estados, para copiar")
         return None
     modo = "inicio" if "início" in str(nao_usados) or "inicio" in str(nao_usados) else "irrelevante"
+    from .sequencial import _lista_estados
+    try:
+        seq_lida = _lista_estados(str(sequencia))
+    except ValueError:
+        raise ErroAluno(f"Não li a sequência '{sequencia}': escreva os estados em decimal, separados por vírgula "
+                        f"(0, 1, 3, 2), ou todos em binário com o mesmo número de bits (000, 001, 011).") from None
+    if seq_lida and (max(seq_lida) > 31 or min(seq_lida) < 0):
+        raise ErroAluno(f"Aqui o contador tem até 5 flip-flops: os estados vão de 0 a 31; veio {max(seq_lida)}.")
     dest = _ler_destinos(destinos)
+    if dest and seq_lida:
+        n_ff = max(1, max(seq_lida).bit_length())
+        fora = [k for k in list(dest) + list(dest.values()) if not 0 <= k < 2 ** n_ff]
+        usados = [k for k in dest if k in seq_lida]
+        if fora:
+            raise ErroAluno(f"Em destinos, com {n_ff} flip-flops os estados vão de 0 a {2 ** n_ff - 1}; "
+                            f"{_lista(sorted(set(fora)))} não {_pl(len(set(fora)), 'existe', 'existem')}.")
+        if usados:
+            raise ErroAluno(f"Em destinos, só os estados não usados podem ser escolhidos; {_lista(usados)} "
+                            f"{_pl(len(usados), 'já está', 'já estão')} na sequência.")
     nu = dest if dest else modo
     if dest and modo == "inicio":
         from .sequencial import _lista_estados

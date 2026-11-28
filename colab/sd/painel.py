@@ -832,15 +832,17 @@ def guarda(nome="ATUAL"):
     return False
 
 
-def como_fazer_o_meu(campos, exemplo=None, celula="✏️ Resolva o seu problema", motivo=""):
+def como_fazer_o_meu(campos, exemplo=None, celula="✏️ Resolva o seu problema", motivo="",
+                     nota_exemplo="o primeiro item da aula"):
     """O cartão "como resolver o seu problema": a célula a usar, o formato de cada campo e um exemplo preenchido.
-    campos: [(campo, formato)]; exemplo: {campo: valor} (o primeiro item da aula, no formato dos campos)."""
+    campos: [(campo, formato)]; exemplo: {campo: valor} (o primeiro item da aula, no formato dos campos; quando o
+    exemplo é outro, diga qual em nota_exemplo)."""
     from .explica import mostrar_html
     pid = "sdpmeu" + hashlib.md5(json.dumps([campos, exemplo], ensure_ascii=False).encode()).hexdigest()[:6]
     linhas = "".join(f"<tr><td><code>{_h.escape(c)}</code></td><td>{_fmt(f)}</td></tr>" for c, f in campos)
     ex = ""
     if exemplo:
-        ex = ("<p><b>Exemplo preenchido</b> (o primeiro item da aula):</p><pre class=\"sdp-copia\">"
+        ex = (f"<p><b>Exemplo preenchido</b> ({_h.escape(nota_exemplo)}):</p><pre class=\"sdp-copia\">"
               + _h.escape(" · ".join(f"{c} = {v}" for c, v in exemplo.items())) + "</pre>")
     html = (f"<div class=\"sdp\" id=\"{pid}\"><style>{_css(pid)}</style><div class=\"sdp-cab\">"
             f"<span class=\"sdp-cod\">✏️</span><span class=\"sdp-tit\">O seu problema</span>"

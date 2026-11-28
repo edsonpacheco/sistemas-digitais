@@ -486,7 +486,7 @@ class Simplificacao:
                    f"{_f(self.final)} ({lf} literais). A soma de produtos mínima (Quine-McCluskey) é "
                    f"{_f(self.minimo)} ({self.lit_min} literais).")
         elif self.chegou_ao_minimo:
-            msg = (f"Chegou ao mínimo: {_f(self.final)} tem {lf} literal(is), o mesmo número da soma de produtos "
+            msg = (f"Chegou ao mínimo: {_f(self.final)} tem {lf} {'literal' if lf == 1 else 'literais'}, o mesmo número da soma de produtos "
                    f"mínima encontrada pelo método exato (Quine-McCluskey): {_f(self.minimo)}.")
             if self.forma == "livre" and lf < self.lit_min:
                 msg = (f"A forma {_f(self.final)} tem {lf} literais, MENOS que a soma de produtos mínima "
@@ -760,7 +760,8 @@ class Sessao:
                 f"<td style='font-family:monospace'>{_html_marcado(m.depois, m.marcas_depois, '#b2f2bb')}</td>"
                 f"<td>{literais(m.depois)}</td></tr>" for k, m in enumerate(ops, 1))
             mostrar_html(f"<p>Expressão atual: <b><code>{_html.escape(_f(self.atual))}</code></b> "
-                         f"({literais(self.atual)} literais). Escolha o número de uma opção (no notebook, na célula 7b) e rode.</p>"
+                         f"({literais(self.atual)} literais). Escolha o número de uma opção, digite-o no campo <code>opcao</code> da "
+                         f"célula «B. Aplicar a opção escolhida» e aperte o ▶ dela.</p>"
                          "<table border=1 cellpadding=3 style='border-collapse:collapse'><tr><th>opção</th>"
                          "<th>teorema</th><th>onde</th><th>resultado</th><th>literais</th></tr>" + lin + "</table>",
                          "\n".join(f"{k}) {m!r}" for k, m in enumerate(ops, 1)))
@@ -777,7 +778,8 @@ class Sessao:
         if isinstance(escolha, str):
             cand = [m for m in ops if m.tid == escolha or TEOREMAS[m.tid]["num"] == escolha]
             if not cand:
-                raise ValueError(f"o teorema {escolha} não se aplica agora; veja s.opcoes()")
+                raise ValueError(f"o teorema {escolha} não se aplica agora: escolha um dos teoremas da tabela de "
+                                 f"opções")
             m = cand[0]
         else:
             if not 1 <= escolha <= len(ops):
@@ -810,5 +812,5 @@ class Sessao:
             html = html.rsplit("<div", 1)[0] + (
                 f"<div style='border-left:5px solid #888;padding:4px 10px'>Ainda há o que simplificar: a soma de "
                 f"produtos mínima tem {s.lit_min} literais (a sua está com {literais(self.atual)}). "
-                f"Rode <code>s.opcoes()</code>.</div>")
+                f"Escolha a próxima opção na tabela abaixo e aplique de novo na célula B.</div>")
         mostrar_html(html, s.texto())

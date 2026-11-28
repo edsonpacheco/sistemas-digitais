@@ -16,6 +16,8 @@ import html as _h
 from .painel import (passo_enunciado, Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_codigo, como_fazer_o_meu,
                      exemplo_meu_expressao, tabela_html, _pl)
 
+from .cenario import nome_em_prosa as _np
+
 __all__ = ["resolver_expressoes", "meu_expressoes", "conferir_expressoes", "painel_expressoes", "ler_ondas",
            "circuito_para_expressao", "CHAVES", "SECAO_CHAVE", "CAMPOS_MEU", "TEMA", "COTIDIANO"]
 
@@ -46,6 +48,13 @@ def _contas(E, T):
             dest[i] = "ok"
     return tabela_html(["linha", "entradas", "a conta", T.nomes[0]], linhas, dest,
                        "Verde: as linhas em que a saída vale 1.")
+
+
+def _barra_repartida(E, O):
+    """Uma das expressões é uma barra longa sobre um produto ou uma soma (o erro comum das aulas 05 e 06: repartir
+    a barra longa)?"""
+    from .expr import Not, And, Or
+    return any(isinstance(x, Not) and isinstance(x.x, (And, Or)) for x in (E, O))
 
 
 def painel_expressoes(E, texto, saida="F", codigo="", titulo="", origem="", contexto="", lista=False,
@@ -93,7 +102,7 @@ def painel_expressoes(E, texto, saida="F", codigo="", titulo="", origem="", cont
         ex_l = T.mintermos()[0] if k1 else 0
         vals = {v: (ex_l >> (len(vs) - 1 - j)) & 1 for j, v in enumerate(vs)}
         P.passo("Da expressão à tabela-verdade", [painel_expressao(E, saida), _contas(E, T)], chave="tabela", secao="4",
-                feito=f"A tabela tem {N} linhas, uma para cada combinação das entradas; {saida} vale 1 em {k1} "
+                feito=f"A tabela tem {N} linhas, uma para cada combinação das entradas; {_np(saida)} vale 1 em {k1} "
                       f"{_pl(k1, 'delas', 'delas')}.",
                 porque="Em cada linha, troque cada letra pelo seu valor e faça a conta: E dá 1 só se tudo for 1; OU dá "
                        "1 se algum for 1; a barra troca 0 por 1.",
@@ -127,7 +136,7 @@ def painel_expressoes(E, texto, saida="F", codigo="", titulo="", origem="", cont
                        f"calculada em cada intervalo."),
                 porque="No laboratório as entradas mudam com o tempo: o diagrama de tempo desenha cada sinal como uma "
                        "linha que sobe (1) e desce (0).",
-                repare=f"Em cada intervalo, {saida} é a linha correspondente da tabela-verdade, deitada.",
+                repare=f"Em cada intervalo, {_np(saida)} é a linha correspondente da tabela-verdade, deitada.",
                 alt="Diagrama de tempo das entradas e da saída")
     if comparar_com:
         O = como_expr(comparar_com)
@@ -140,7 +149,12 @@ def painel_expressoes(E, texto, saida="F", codigo="", titulo="", origem="", cont
                 porque=("As duas colunas são iguais em todas as linhas: é a mesma função." if not dif else
                         f"As colunas discordam em {len(dif)} {_pl(len(dif), 'linha', 'linhas')} (marcadas com ►): "
                         f"não é a mesma função."),
-                repare="A barra comprida sobre um produto não é o mesmo que uma barra em cada letra.",
+                repare=("Duas expressões escritas de jeitos diferentes podem ser a mesma função: quem decide é a "
+                        "tabela-verdade, linha a linha." if not dif else
+                        f"Uma linha diferente já mostra que não é a mesma função. Na linha {dif[0]}, a primeira dá "
+                        f"{t2.linhas[dif[0]][2][0]} e a segunda dá {t2.linhas[dif[0]][2][1]}."
+                        + (" A **barra longa** cobre a operação inteira: ela não se reparte em uma barra para cada "
+                           "letra." if _barra_repartida(E, O) else "")),
                 alt="Tabela comparando as duas expressões")
     if "tabela" in passos:
         P.aposta("em quantas linhas da tabela a saída vale 1?", ["0", "1", "2", "3", "4", "5", "6 ou mais"], certo=k1,

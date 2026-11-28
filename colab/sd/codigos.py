@@ -49,7 +49,9 @@ def de_bcd(bits) -> Conta:
     gs = _grupos(bits)
     ruins = [g for g in gs if g in BCD_INVALIDOS]
     if ruins:
-        raise ValueError(f"grupo(s) {', '.join(ruins)} não existe(m) em BCD: só vão de 0000 (0) a 1001 (9)")
+        raise ValueError((f"o grupo {ruins[0]} não existe" if len(ruins) == 1 else
+                          f"os grupos {', '.join(ruins)} não existem")
+                         + " em BCD: os grupos só vão de 0000 (0) a 1001 (9)")
     tab = [[g, int(g, 2)] for g in gs]
     v = int("".join(str(x[1]) for x in tab))
     p = [_passo("Separar em grupos de 4 bits e ler cada um como um dígito", " ".join(gs), v,
@@ -275,7 +277,7 @@ def hamming74_decodificar(palavra) -> Conta:
         passos.append(_passo("Ler a síndrome e corrigir", f"s4 s2 s1 = {sind:03b}",
                              f"bit {sind} invertido: {w} → {corr}",
                              f"A síndrome, lida como número binário, aponta a posição errada: {sind}. "
-                             f"Basta inverter esse bit."))
+                             f"Inverter esse bit desfaz a troca."))
     else:
         corr = w
         passos.append(_passo("Ler a síndrome", "s4 s2 s1 = 000", "sem erro",

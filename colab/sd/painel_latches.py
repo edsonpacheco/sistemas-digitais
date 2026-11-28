@@ -72,6 +72,33 @@ def _fig_latch(sinais, titulo, t0=None, t1=None):
     return ax.figure
 
 
+def _porque_borda(tu, e):
+    """Por que Q fez o que fez nesta borda: a linha da tabela característica que valeu, com os verbos da aula 19
+    (mantém, liga, desliga, inverte)."""
+    if tu == "D":
+        return f"No **flip-flop D**, Q copia na borda o D lido logo antes dela, como uma foto: D valia {e.get('D')}."
+    if tu == "T":
+        return ("T = 1 manda **inverter**: é assim que o flip-flop T divide a frequência por 2." if e.get("T") else
+                "T = 0 manda **manter**: o flip-flop T só inverte com T = 1.")
+    a, b = ("J", "K") if tu == "JK" else ("S", "R")
+    x, y = e.get(a), e.get(b)
+    if x and y:
+        return ("J = K = 1 manda **inverter**: no JK, a combinação proibida do SR ganhou uma função útil." if tu == "JK"
+                else "S = R = 1 na borda é a combinação proibida do SR: não se usa.")
+    if x:
+        return f"{a} = 1 e {b} = 0 é o comando de **ligar** (set): Q vai a 1, valesse o que valesse."
+    if y:
+        return f"{a} = 0 e {b} = 1 é o comando de **desligar** (reset): Q vai a 0, valesse o que valesse."
+    return f"{a} = {b} = 0 não dá comando nenhum: o flip-flop **mantém** o que tinha."
+
+
+def _so_bits(valor, campo, exemplo="0011010"):
+    t = str(valor or "").replace(" ", "")
+    if set(t) - {"0", "1"}:
+        raise ErroAluno(f"No campo {campo}, use só 0 e 1 (por exemplo {exemplo}); veio '{valor}'.")
+    return t
+
+
 def _flipflop(P, d, lista, sinais, marcas, titulo, efeitos):
     from .sequencial import ENTRADAS_FF, bordas, onda, _descreve, TABELA_CARACTERISTICA, EQUACAO_CARACTERISTICA
     tu = str(d.get("tipo", "")).upper()
@@ -119,11 +146,9 @@ def _flipflop(P, d, lista, sinais, marcas, titulo, efeitos):
         txt = ", ".join(f"{a} = {b}" for a, b in e.items())
         P.passo(f"Borda {k}", _fig_ff(sinais, eds, efeitos, titulo, t - 0.5, t + 0.5), chave=f"borda_{k}",
                 secao="6" if tu in ("JK", "T", "SR") else "5",
-                feito=f"Na borda {k} (t = {t}), logo antes dela, {txt}: {desc}. {ef} passou de {q} a **{q1}**.",
-                porque={"D": "No **flip-flop D**, Q copia D na borda, como uma foto.",
-                        "JK": "No **JK**, J = K = 1 alterna: a combinação proibida do SR virou útil.",
-                        "T": "O **flip-flop T** mantém (T = 0) ou inverte (T = 1). Com T = 1 sempre, divide por 2.",
-                        "SR": "**Set** liga, **reset** desliga; S = R = 1 na borda é proibido."}.get(tu, ""),
+                feito=f"Na borda {k} (t = {t}), logo antes dela, {txt}: {desc}. "
+                      + (f"{ef} continuou em **{q1}**." if q == q1 else f"{ef} passou de {q} a **{q1}**."),
+                porque=_porque_borda(tu, e),
                 repare="Vale o valor de antes da borda (**tempo de preparação**); entre bordas, Q não muda.")
     if len(eds) > TETO:
         P.passo(f"Bordas {TETO + 1} a {len(eds)}", _fig_ff(sinais, eds, efeitos, titulo, eds[TETO] - 0.5, T),
@@ -295,7 +320,10 @@ def _campos(R):
     for k in ("PRE", "CLR"):
         if k in d and k not in asc:
             asc[k] = str(d[k])
-    vals = list(e.values())
+    # entrada_1 e entrada_2 na ordem dos campos da célula ✏️ (S, R / D, EN / J, K), não na ordem do registro
+    ordem = {"SR_NOR": ("S", "R"), "SR_NAND": ("S'", "R'"), "D_LATCH": ("D", "EN"), "SR": ("S", "R"), "JK": ("J", "K")}
+    nomes = [k for k in ordem.get(tipo.upper(), ()) if k in e]
+    vals = [e[k] for k in nomes] + [v for k, v in e.items() if k not in nomes]
     return [("tipo", tipo), ("entrada_1", str(vals[0]) if vals else ""),
             ("entrada_2", str(vals[1]) if len(vals) > 1 else ""), ("clock", clock),
             ("borda", str(d.get("borda", "subida"))), ("PRE_CLR", ", ".join(f"{k} = {v}" for k, v in asc.items()))]
@@ -304,7 +332,8 @@ def _campos(R):
 def resolver_latches(exemplos, item, ia=True):
     ex = escolher(exemplos, item)
     if ex.get("meu"):
-        como_fazer_o_meu(CAMPOS_MEU, {"tipo": "JK", "entrada_1": "0011", "entrada_2": "0101", "clock": ""})
+        como_fazer_o_meu(CAMPOS_MEU, {"tipo": "JK", "entrada_1": "0011", "entrada_2": "0101", "clock": ""},
+                         nota_exemplo="um JK com um valor por borda, para copiar")
         return {"meu_pendente": True, "exemplos": exemplos}
     P, R = painel_latches(ex["dados"], ex.get("codigo", ""), rotulo_sem_codigo(ex), ex.get("origem", ""),
                           ex.get("contexto", ""), secao=ex.get("secao", ""), lista=eh_lista(ex))
@@ -335,20 +364,30 @@ def meu_latches(tipo="JK", entrada_1="", entrada_2="", clock="", borda="subida",
                 exemplos=None):
     if not str(entrada_1 or "").strip():
         como_fazer_o_meu(CAMPOS_MEU, {"tipo": "JK", "entrada_1": "0011", "entrada_2": "0101", "clock": ""},
-                         motivo="Preencha pelo menos entrada_1.")
+                         motivo="Preencha pelo menos entrada_1.",
+                         nota_exemplo="um JK com um valor por borda, para copiar")
         return None
     t = str(tipo).strip()
     nomes = {"SR_NOR": ("S", "R"), "SR_NAND": ("S'", "R'"), "D_latch": ("D", "EN"), "SR": ("S", "R"), "D": ("D",),
              "JK": ("J", "K"), "T": ("T",)}
     if t not in nomes:
         raise ErroAluno(f"Não conheço o tipo '{tipo}'. Use um de: {', '.join(nomes)}.")
-    vals = [str(entrada_1).strip(), str(entrada_2 or "").strip()]
+    vals = [_so_bits(entrada_1, "entrada_1"), _so_bits(entrada_2, "entrada_2")]
     ent = {k: v for k, v in zip(nomes[t], vals) if v}
     if len(ent) < len(nomes[t]):
         raise ErroAluno(f"O {t} precisa das entradas {', '.join(nomes[t])}: preencha entrada_2.")
     d = {"tipo": t, "entradas": ent}
-    if str(clock or "").strip():
-        d["clock"] = str(clock).strip()
+    clock = _so_bits(clock, "clock", "0101010101")
+    alvo = len(clock) if clock else max(len(v) for v in ent.values())
+    ent = {k: (v * alvo if len(v) == 1 else v) for k, v in ent.items()}    # um valor só = constante o tempo todo
+    d["entradas"] = ent
+    tam = {**{f"{k} (campo entrada_{i})": len(v) for i, (k, v) in enumerate(ent.items(), 1)},
+           **({"o clock": len(clock)} if clock else {})}
+    if len(set(tam.values())) > 1:
+        raise ErroAluno("As ondas precisam ter o mesmo número de valores, um por instante: "
+                        + ", ".join(f"{k} tem {v}" for k, v in tam.items()) + ".")
+    if clock:
+        d["clock"] = clock
     eh_ff = t in ("D", "JK", "T", "SR")
     desce = str(borda or "subida").lower().startswith("desc")
     asc = _ler_assincronas(PRE_CLR)
@@ -389,6 +428,10 @@ def conferir_latches(atual, resposta):
               "Como usar:")
         return None
     if R["por_borda"] or "," in r:
-        return conferir_sequencia([int(x) for x in re.split(r"[\s,;]+", r) if x],
+        toks = [x for x in re.split(r"[\s,;]+", r) if x]
+        if any(x not in ("0", "1") for x in toks):
+            raise ErroAluno(f"Escreva {R['nome']} depois de cada borda só com 0 e 1, separados por vírgula (por "
+                            f"exemplo 1, 1, 0, 0, 1).")
+        return conferir_sequencia([int(x) for x in toks],
                                   [R["Q"][t] for t in R["bordas"]], f"{R['nome']} depois de cada borda")
     return conferir_onda_visual(r, R["Q"], R["nome"], R["bordas"] or None)

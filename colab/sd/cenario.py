@@ -25,11 +25,12 @@ Campos ACRESCENTADOS (opcionais): em "dados", "forma": "SOP" | "POS" (nb08: agru
 from __future__ import annotations
 
 import html as _html
+import re as _re
 
 from .expr import como_expr, variaveis as _vars_de, ErroDeSintaxe, _lista_vars, nome_saida
 
 __all__ = ["modo_aluno", "escolher", "validar_expressao", "validar_funcao", "ler_lista", "aposta", "caixa",
-           "ErroAluno", "MEU_PROBLEMA", "saida_do_exemplo", "nome_saida"]
+           "ErroAluno", "MEU_PROBLEMA", "saida_do_exemplo", "nome_saida", "nome_em_prosa"]
 
 MEU_PROBLEMA = "Meu problema (edite os campos abaixo)"
 
@@ -47,17 +48,36 @@ def caixa(texto, tipo="info", titulo=None):
                  f"{t}{_html.escape(texto).replace(chr(10), '<br>')}</div>", (titulo + " " if titulo else "") + texto)
 
 
+_CRU = _re.compile(r"invalid literal|could not convert|not enough values|too many values|is not in list|"
+                  r"empty sequence|argument is empty|math domain|out of range|substring not found|unpack|must be|expected")
+
+
+def _frase(t):
+    """Primeira letra maiúscula e ponto final, sem mexer no resto (a mensagem pode começar com aspas)."""
+    t = str(t).strip()
+    if t and t[0].islower():
+        t = t[0].upper() + t[1:]
+    return t if not t or t[-1] in ".!?:" else t + "."
+
+
 def _mensagem(exc):
     if isinstance(exc, (ErroAluno, ErroDeSintaxe)):
         return str(exc)
-    if isinstance(exc, (ValueError, KeyError)):
-        return str(exc).strip("'\"")
+    if isinstance(exc, KeyError):
+        return _frase(str(exc.args[0]) if exc.args else str(exc))
+    if isinstance(exc, ValueError):
+        t = str(exc)
+        if _CRU.search(t) or not t.strip():
+            # mensagem do próprio Python (em inglês): o aluno não tem como agir sobre ela
+            return ("Um dos campos tem um valor que o programa não conseguiu ler (por exemplo, letras onde devia "
+                    "haver um número, ou um campo vazio). Confira o que você digitou em cada campo.")
+        return _frase(t)
     if isinstance(exc, NameError):
-        return ("Uma célula anterior não foi executada (o programa não conhece um nome). Use o menu "
-                "Ambiente de execução → Executar tudo, ou rode as células de cima para baixo.")
+        return ("O programa ainda não foi carregado nesta sessão. Aperte o ▶ da célula «Resolução passo a passo» "
+                "(a primeira do notebook) e depois o desta célula de novo.")
     if isinstance(exc, (ModuleNotFoundError, ImportError)):
-        return ("A biblioteca do curso não foi carregada. Rode a célula 0 (Preparação) e depois as outras, de cima "
-                "para baixo.")
+        return ("A biblioteca do curso não foi carregada. Aperte o ▶ da célula «Resolução passo a passo» (a primeira "
+                "do notebook) e depois o desta célula de novo.")
     if isinstance(exc, AssertionError):
         return ("O programa conferiu a própria conta e encontrou uma inconsistência. Isso não é culpa sua: anote o "
                 "exemplo e avise o professor.")
@@ -162,7 +182,9 @@ def validar_funcao(dados, min_vars=2, max_vars=5):
                 raise ErroAluno(f"Com {len(vs)} variáveis as linhas vão de 0 a {N - 1}; o número {x} não existe.")
         rep = sorted(set(m) & set(d))
         if rep:
-            raise ErroAluno(f"A(s) linha(s) {rep} aparece(m) como mintermo e como irrelevante ao mesmo tempo.")
+            raise ErroAluno((f"A linha {rep[0]} aparece" if len(rep) == 1 else
+                             f"As linhas {', '.join(map(str, rep))} aparecem")
+                            + " como mintermo e como irrelevante ao mesmo tempo: cada linha é uma coisa ou outra.")
         return {"variaveis": vs, "mintermos": sorted(set(m)), "irrelevantes": sorted(set(d))}
     if expr:
         e = validar_expressao(expr, max_vars)
@@ -230,6 +252,13 @@ def aposta(pergunta, apostou, certo):
               f"intuição e a conta se separaram.", "aviso", "Aposta:")
 
 
+def nome_em_prosa(nome):
+    """O nome da saída dentro de uma frase: uma letra minúscula sozinha (o segmento e) vai em itálico, para não ser
+    lida como a conjunção ("a saída e vale 1"). Nas equações (e = B'D' + ...) o nome vai puro."""
+    nome = str(nome)
+    return f"*{nome}*" if len(nome) == 1 and nome.islower() else nome
+
+
 def saida_do_exemplo(vs, pedido="", dados=None, textos=()):
     """textos: o enunciado e o contexto do item. Sem campo "saida", procura neles "Y = ..." com uma letra que não é
     entrada (ex.: "o alarme toca quando...: Y = PT + AM'"), para o painel usar o mesmo nome do slide."""
@@ -238,7 +267,8 @@ def saida_do_exemplo(vs, pedido="", dados=None, textos=()):
         import re as _re
         usados = {str(v) for v in (vs or [])}
         for t in textos or ():
-            for m in _re.finditer(r"(?<![A-Za-z'(])([A-Z])\s*=\s*(?=[A-Z(Σ∑])", str(t or "")):
+            # maiúscula ou minúscula: os segmentos do display são a, b, ..., g, e as aulas 05 e 06 usam y e z
+            for m in _re.finditer(r"(?<![A-Za-z'(])([A-Za-z])\s*=\s*(?=[A-Z(Σ∑])", str(t or "")):
                 if m.group(1) not in usados:
                     pref = m.group(1)
                     break

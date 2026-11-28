@@ -42,6 +42,11 @@ def _grade(tab, cab, titulo, cols=(), vai=True, erro=()):
                           erro=erro).figure
 
 
+def _m(x):
+    """Número com sinal para o aluno: o sinal de menos de verdade (−5), como nos slides, e não o hífen (-5)."""
+    return str(x).replace("-", "−")
+
+
 def _col(n, k):
     """Índice da coluna de peso 2^k na tabela da conta armada (rótulo, "fora", 2^(n-1) ... 2^0)."""
     return 2 + (n - 1 - k)
@@ -172,10 +177,10 @@ def painel_sub(a, b, n, P, lista, secao="3"):
     va, vb = int(a, 2), int(b, 2)
     neg = r.extra["negativo"]
     P.passo("O resultado", _grade(tab, cab, "A subtração armada", [1] if neg else []), chave="final", secao=secao,
-            resultado=f"{a} − {b} = {r.resultado} ({va} − {vb} = {va - vb})",
+            resultado=f"{a} − {b} = {r.resultado} ({va} − {vb} = {_m(va - vb)})",
             feito=(f"Sobrou um empresta-um: B era maior que A. Os {n} bits {r.resultado} são o complemento de 2 de "
-                   f"{vb - va}: valem {va - vb} lidos com sinal." if neg else
-                   f"A diferença é {r.resultado}: {va} − {vb} = {va - vb}."),
+                   f"{vb - va}: valem {_m(va - vb)} lidos com sinal." if neg else
+                   f"A diferença é {r.resultado}: {va} − {vb} = {_m(va - vb)}."),
             porque="O programa conferiu a conta com a subtração dos números inteiros.",
             repare="Quando B > A, a subtração direta já entrega o número negativo em complemento de 2." if neg else
                    "Sem empresta-um no fim: o resultado é positivo.")
@@ -191,11 +196,11 @@ def painel_c2(a, b, n, sub, P, lista, secao="6"):
     va, vb = interpretar(a, "c2").resultado, interpretar(b, "c2").resultado
     lo, hi = faixa(n, "c2")
     cab = [f"2^{k}" for k in range(n - 1, -1, -1)]
-    P.passo("Escrever A e B com n bits", desenhar_grade([list(a), list(b)], cab, f"A = {va} e B = {vb} em "
+    P.passo("Escrever A e B com n bits", desenhar_grade([list(a), list(b)], cab, f"A = {_m(va)} e B = {_m(vb)} em "
                                                         f"complemento de 2", destaque_colunas={0}, legenda=False).figure,
             chave="representar", secao="5",
-            feito=f"A = {va} e B = {vb} ficaram {a} e {b} com {n} bits.",
-            porque=f"Em **complemento de 2** com {n} bits cabem os números de {lo} a {hi}; o bit da esquerda é o "
+            feito=f"A = {_m(va)} e B = {_m(vb)} ficaram {a} e {b} com {n} bits.",
+            porque=f"Em **complemento de 2** com {n} bits cabem os números de {_m(lo)} a {hi}; o bit da esquerda é o "
                    f"**bit de sinal** e pesa −2^{n - 1}.",
             repare="Negativo começa com 1; positivo, com 0 (coluna em laranja).")
     _tente(P, lista, "a conta")
@@ -205,7 +210,7 @@ def painel_c2(a, b, n, sub, P, lista, secao="6"):
                                                          "B, B invertido e B invertido + 1", destaque_linhas={1},
                                                          legenda=False).figure,
                 chave="complemento", secao="4",
-                feito=f"Invertemos todos os bits de B e somamos 1: {b} → {inv} → {c2}, que vale {-vb}.",
+                feito=f"Invertemos todos os bits de B e somamos 1: {b} → {inv} → {c2}, que vale {_m(-vb)}.",
                 porque="**Subtrair é somar o oposto**: −B é 'inverter e somar 1'. O circuito inverte B e põe o 1 como "
                        "vai-um inicial.",
                 repare="Atalho para conferir: da direita, copie até o primeiro 1 e inverta o resto.")
@@ -226,20 +231,20 @@ def painel_c2(a, b, n, sub, P, lista, secao="6"):
     ov = r.extra["overflow"]
     P.passo("Verificar o estouro", _grade(tab, cabc, "Os vai-uns do bit de sinal", [1, 2]), chave="estouro", secao="7",
             feito=(f"Entra {c[n - 1]} e sai {c[n]} do bit de sinal: diferentes, **estouro (overflow)**: o certo seria "
-                   f"{r.extra['verdadeiro']}, que não cabe em {n} bits." if ov else
+                   f"{_m(r.extra['verdadeiro'])}, que não cabe em {n} bits." if ov else
                    f"Entra {c[n - 1]} e sai {c[n]} do bit de sinal: iguais, **sem estouro (overflow)**."),
             porque="Regra dos vai-uns: dá o mesmo que a regra dos sinais (duas parcelas de mesmo sinal com resultado de "
                    "sinal trocado).",
-            repare=(f"Com estouro, os bits obtidos valem {r.extra['valor']}: um número errado." if ov else
-                    f"O resultado {r.resultado} vale {r.extra['valor']}, que é o certo."))
+            repare=(f"Com estouro, os bits obtidos valem {_m(r.extra['valor'])}: um número errado." if ov else
+                    f"O resultado {r.resultado} vale {_m(r.extra['valor'])}, que é o certo."))
     op = "−" if sub else "+"
     P.passo("O resultado", _grade(tab, cabc, "A conta completa", []), chave="final", secao=secao,
-            resultado=f"{va} {op} {vb if vb >= 0 else f'({vb})'} → {r.resultado} = {r.extra['valor']}"
+            resultado=f"{_m(va)} {op} {vb if vb >= 0 else f'({_m(vb)})'} → {r.resultado} = {_m(r.extra['valor'])}"
                       + (" (estouro)" if ov else ""),
-            feito=f"A conta deu {r.resultado}, que lido com sinal vale {r.extra['valor']}"
-                  + (f"; o certo seria {r.extra['verdadeiro']}." if ov else "."),
+            feito=f"A conta deu {r.resultado}, que lido com sinal vale {_m(r.extra['valor'])}"
+                  + (f"; o certo seria {_m(r.extra['verdadeiro'])}." if ov else "."),
             porque="O programa conferiu com a conta dos números inteiros e com as duas regras de estouro.",
-            repare=f"A faixa de {n} bits vai de {lo} a {hi}.")
+            repare=f"A faixa de {n} bits vai de {_m(lo)} a {hi}.")
     P.aposta("a conta vai dar estouro?", ["sim", "não"], certo="sim" if ov else "não", revela_em=P.indice("estouro"))
     return {"tipo": "c2", "a": a, "b": b, "n": n, "resultado": r.resultado, "estouro": ov}
 
@@ -274,7 +279,7 @@ def painel_comp(x, n, P, lista, secao="4"):
             chave="final", secao=secao, resultado=f"−{vx} com {n} bits = {c2}",
             feito=f"{x} + {c2} = {s}; jogando fora o bit que passou de {n} bits, sobra {s[-n:]}.",
             porque="Somar um número com o seu oposto tem de dar zero: é isso que faz o complemento de 2 funcionar.",
-            repare=f"Lido com sinal, {c2} vale {interpretar(c2, 'c2').resultado}.")
+            repare=f"Lido com sinal, {c2} vale {_m(interpretar(c2, 'c2').resultado)}.")
     P.aposta(f"−{vx} em {n} bits começa com qual bit?", ["0", "1"], certo=c2[0], revela_em=P.indice("complemento"))
     return {"tipo": "comp", "x": x, "n": n, "resultado": c2}
 
@@ -284,26 +289,26 @@ def painel_faixa(valor, n, P, lista, secao="5"):
     from .numeros import desenhar_grade
     lo, hi = faixa(n, "c2")
     if not lo <= valor <= hi:
-        raise ErroAluno(f"{valor} não cabe em {n} bits com sinal: a faixa vai de {lo} a {hi}.")
+        raise ErroAluno(f"{_m(valor)} não cabe em {n} bits com sinal: a faixa vai de {_m(lo)} a {hi}. Use mais bits.")
     r = representar(valor, n, "c2")
     if lista:
         P.passo("O número e os bits", None, chave="enunciado",
-                feito=f"Queremos escrever {valor} com {n} bits, com sinal.",
+                feito=f"Queremos escrever {_m(valor)} com {n} bits, com sinal.",
                 porque="Com sinal, o bit da esquerda diz se o número é negativo.",
                 repare="Primeiro confira se o número cabe nos bits.")
     P.passo("A faixa de n bits", None, chave="faixa", secao=secao,
             corpo_html=tabela_html(["bits", "sem sinal", "complemento de 2"],
-                                   [[k, f"0 a {2 ** k - 1}", f"{-(2 ** (k - 1))} a {2 ** (k - 1) - 1}"]
+                                   [[k, f"0 a {2 ** k - 1}", f"−{2 ** (k - 1)} a {2 ** (k - 1) - 1}"]
                                     for k in sorted({4, 8, n})], {sorted({4, 8, n}).index(n): "repare"}),
-            feito=f"Com {n} bits em **complemento de 2** cabem os números de {lo} a {hi}.",
+            feito=f"Com {n} bits em **complemento de 2** cabem os números de {_m(lo)} a {hi}.",
             porque=f"Com n bits há 2^n padrões; metade fica para os negativos: de −2^{n - 1} a 2^{n - 1} − 1.",
-            repare=f"{valor} {'cabe' if lo <= valor <= hi else 'não cabe'} em {n} bits.")
+            repare=f"{_m(valor)} {'cabe' if lo <= valor <= hi else 'não cabe'} em {n} bits.")
     _tente(P, lista, "a representação")
     cab = [f"2^{k}" for k in range(n - 1, -1, -1)]
-    P.passo("Escrever o número", desenhar_grade([list(r.resultado)], cab, f"{valor} com {n} bits",
+    P.passo("Escrever o número", desenhar_grade([list(r.resultado)], cab, f"{_m(valor)} com {n} bits",
                                                 destaque_colunas={0}, legenda=False).figure,
-            chave="final", secao=secao, resultado=f"{valor} com {n} bits = {r.resultado}",
-            feito=(f"|{valor}| em binário, depois inverter e somar 1: **{r.resultado}**." if valor < 0 else
+            chave="final", secao=secao, resultado=f"{_m(valor)} com {n} bits = {r.resultado}",
+            feito=(f"O módulo, {abs(valor)}, em binário, depois inverter e somar 1: **{r.resultado}**." if valor < 0 else
                    f"{valor} positivo: o próprio binário, com bit de sinal 0: **{r.resultado}**."),
             porque="Positivo: o binário comum. Negativo: o **complemento de 2** do módulo.",
             repare="O bit de sinal está em laranja.")
@@ -335,7 +340,7 @@ def painel_ler(x, com_sinal, P, lista, secao="5"):
                     if com_sinal else "Sem sinal, cada bit pesa uma potência de 2, como na mudança de base."),
             repare=("Bit de sinal 1: o número é negativo." if com_sinal and x[0] == "1" else
                     "Bit da esquerda 0: o número é positivo nas duas leituras." if x[0] == "0" else
-                    f"Com sinal, este mesmo padrão valeria {v - 2 ** n}."))
+                    f"Com sinal, este mesmo padrão valeria {_m(v - 2 ** n)}."))
     if com_sinal and x[0] == "1":
         c2 = complemento2(x).resultado
         P.passo("Conferir pelo oposto", desenhar_grade([list(x), list(inverter(x)), list(c2)], cab,
@@ -345,12 +350,12 @@ def painel_ler(x, com_sinal, P, lista, secao="5"):
                 feito=f"Invertendo e somando 1: {x} → {c2} = {int(c2, 2)}. Então {x} é −{int(c2, 2)}.",
                 porque="O complemento de 2 de um negativo dá o seu módulo.",
                 repare="Os dois caminhos têm de dar o mesmo número.")
-    P.passo("O número", None, chave="final", secao=secao, resultado=f"{x} = {v}",
+    P.passo("O número", None, chave="final", secao=secao, resultado=f"{x} = {_m(v)}",
             feito=f"{x} lido {'com sinal' if com_sinal else 'sem sinal'} vale **{str(v).replace('-', '−')}**.",
-            porque=f"Com {n} bits, a faixa vai de {-(2 ** (n - 1))} a {2 ** (n - 1) - 1} com sinal e de 0 a "
+            porque=f"Com {n} bits, a faixa vai de −{2 ** (n - 1)} a {2 ** (n - 1) - 1} com sinal e de 0 a "
                    f"{2 ** n - 1} sem sinal.",
             repare=(f"Sem sinal, o mesmo padrão valeria {int(x, 2)}." if com_sinal else
-                    f"Com sinal, o mesmo padrão valeria {v - 2 ** n if x[0] == '1' else v}."))
+                    f"Com sinal, o mesmo padrão valeria {_m(v - 2 ** n if x[0] == '1' else v)}."))
     if com_sinal:
         P.aposta(f"{x}, lido com sinal, é positivo ou negativo?", ["positivo", "negativo"],
                  certo="negativo" if x[0] == "1" else "positivo", revela_em=P.indice("pesos"))
@@ -405,7 +410,7 @@ def painel_aritmetica(d, codigo="", titulo="", origem="", contexto="", secao="",
     elif tipo == "faixa":
         v = int(d["valor"]) if d.get("valor") is not None else \
             interpretar(_bits(a, n), "c2").resultado - interpretar(_bits(b, n), "c2").resultado
-        dados = f"escrever {v} com {n} bits, em complemento de 2."
+        dados = f"escrever {_m(v)} com {n} bits, em complemento de 2."
     else:
         op = "−" if tipo in ("sub",) or str(d.get("operacao", "")).startswith("sub") else "+"
         dados = (f"A = {_bits(a, n)}, B = {_bits(b, n)}, {n} bits, "
@@ -481,9 +486,34 @@ def resolver_aritmetica(exemplos, item, ia=True):
     return {"R": R, "exemplo": ex, "painel": P, "exemplos": exemplos}
 
 
+def _ler_bits(bits):
+    """O campo bits: vazio -> "" (o programa escolhe); senão um inteiro de 2 a 32, com mensagem em português."""
+    b = str(bits or "").strip()
+    if not b:
+        return ""
+    try:
+        n = int(b)
+    except ValueError:
+        raise ErroAluno(f"No campo bits, '{b}' não é um número inteiro. Escreva quantos bits a conta usa (por "
+                        f"exemplo, 8) ou deixe o campo vazio.") from None
+    if not 2 <= n <= 32:
+        raise ErroAluno(f"No campo bits, use um número de 2 a 32 (veio {n}), ou deixe o campo vazio para o programa "
+                        f"usar o necessário.")
+    return str(n)
+
+
+def _cabe(n, *palavras):
+    """Os números em binário têm de caber nos bits pedidos (senão o painel mostraria uma conta que não é a pedida)."""
+    maior = max(len(p.lstrip("-")) for p in palavras)
+    if n and n < maior:
+        raise ErroAluno(f"No campo bits você pediu {n}, mas um dos números tem {maior} bits. Use bits = {maior} ou "
+                        f"mais, ou deixe o campo vazio.")
+
+
 def _ler_conta(conta, bits, com_sinal):
     """'1011 + 0111', '45 - 20', '5 - 12', '111 x 11' -> dados no formato do registro, e como li."""
     from .aritmetica import representar
+    bits = _ler_bits(bits)
     t = str(conta or "").strip().replace("−", "-").replace("×", "x").replace("*", "x")
     eh_bin = lambda v: set(v.lstrip("-")) <= {"0", "1"} and len(v.lstrip("-")) > 1
     so = re.match(r"^\s*(-?)\s*(\w+)\s*$", t)
@@ -491,11 +521,13 @@ def _ler_conta(conta, bits, com_sinal):
         neg, v = so.group(1) == "-", so.group(2)
         if eh_bin(v) and neg:
             n = int(bits) if str(bits or "").strip() else len(v)
+            _cabe(n, v)
             return ({"complemento_de": v, "bits": n, "sinal": True, "operacao": "subtracao"},
                     f"Li -{v} como o oposto do binário {v}: o complemento de 2 com {n} bits.")
         if eh_bin(v):
             if str(bits or "").strip() and int(bits) != len(v):
-                v = v[-int(bits):].rjust(int(bits), "0")
+                _cabe(int(bits), v)
+                v = v.rjust(int(bits), "0")
             return ({"ler": v, "sinal": bool(com_sinal)},
                     f"Li {v} como um padrão de bits só: que número ele é, "
                     + ("com sinal (complemento de 2)." if com_sinal else "sem sinal."))
@@ -505,19 +537,30 @@ def _ler_conta(conta, bits, com_sinal):
             raise ErroAluno("Escreva um número em binário (0101) ou em decimal (-21).") from None
         val = -val if neg else val
         n = int(bits) if str(bits or "").strip() else max(2, abs(val).bit_length() + 1)
-        return ({"valor": val, "bits": n, "sinal": True}, f"Li {val}: vou escrevê-lo com {n} bits, com sinal.")
+        return ({"valor": val, "bits": n, "sinal": True}, f"Li {_m(val)}: vou escrevê-lo com {n} bits, com sinal.")
     m = re.match(r"^\s*(-?\w+)\s*([+\-x])\s*(-?\w+)\s*$", t)
     if not m:
         raise ErroAluno("Escreva a conta como 'número operação número', por exemplo 1011 + 0111, 45 - 20 ou 111 x 11.")
     x, op, y = m.groups()
+    if op == "x" and (x.startswith("-") or y.startswith("-")):
+        raise ErroAluno("Aqui a multiplicação é sem sinal: escreva os dois números sem o sinal de menos (por exemplo, "
+                        "111 x 11 ou 7 x 3).")
     binario = all(set(v.lstrip("-")) <= {"0", "1"} for v in (x, y)) and max(len(x.lstrip("-")), len(y.lstrip("-"))) > 1
     sinal = bool(com_sinal) or any(v.startswith("-") for v in (x, y)) or (not binario and op == "-")
     n = int(bits) if str(bits or "").strip() else None
     if op == "x":
         if not binario:
-            x, y = format(int(x), "b"), format(int(y), "b")
+            try:
+                x, y = format(int(x), "b"), format(int(y), "b")
+            except ValueError:
+                raise ErroAluno("Use números em binário (só 0 e 1) ou em decimal.") from None
         return {"a": x, "b": y, "operacao": "multiplicacao", "sinal": False}, "Li a conta como uma multiplicação sem sinal."
     if binario:
+        if any(v.startswith("-") for v in (x, y)):
+            raise ErroAluno("Em binário, escreva os bits sem o sinal de menos e marque com_sinal: o negativo já vem "
+                            "em complemento de 2 (por exemplo, 1011 é −5 com 4 bits). Ou escreva a conta em decimal: "
+                            "5 - 12.")
+        _cabe(n, x, y)
         n = n or max(len(x), len(y)) + (0 if sinal else 1)
         como = f"Li os números em binário, com {n} bits, " + ("com sinal (complemento de 2)." if sinal else "sem sinal.")
         return {"a": x, "b": y, "bits": n, "operacao": "soma" if op == "+" else "subtracao", "sinal": sinal}, como
@@ -526,7 +569,11 @@ def _ler_conta(conta, bits, com_sinal):
     except ValueError:
         raise ErroAluno("Use números em binário (só 0 e 1) ou em decimal.") from None
     if not sinal:
-        n = n or max(vx.bit_length(), vy.bit_length(), (vx + vy).bit_length() if op == "+" else 1)
+        need = max(vx.bit_length(), vy.bit_length(), 2)
+        if n and n < need:
+            raise ErroAluno(f"No campo bits você pediu {n}, mas {max(vx, vy)} precisa de {need} bits. Use bits = "
+                            f"{need} ou mais, ou deixe o campo vazio.")
+        n = n or max(vx.bit_length(), vy.bit_length(), (vx + vy).bit_length() if op == "+" else 1, 2)
         return ({"a": format(vx, f"0{n}b"), "b": format(vy, f"0{n}b"), "bits": n, "operacao": "soma", "sinal": False},
                 f"Li os números em decimal, sem sinal, com {n} bits.")
     need = max(abs(vx), abs(vy), abs(vx + vy) if op == "+" else abs(vx - vy)).bit_length() + 1
@@ -534,7 +581,7 @@ def _ler_conta(conta, bits, com_sinal):
     a = representar(vx, n, "c2").resultado
     b = representar(vy, n, "c2").resultado
     return ({"a": a, "b": b, "bits": n, "operacao": "soma" if op == "+" else "subtracao", "sinal": True},
-            f"Li {vx} e {vy} em decimal, com sinal: {n} bits em complemento de 2 ({a} e {b}).")
+            f"Li {_m(vx)} e {_m(vy)} em decimal, com sinal: {n} bits em complemento de 2 ({a} e {b}).")
 
 
 def meu_aritmetica(conta="", bits="", com_sinal=False, ia=True, exemplos=None):
@@ -543,9 +590,12 @@ def meu_aritmetica(conta="", bits="", com_sinal=False, ia=True, exemplos=None):
         return None
     try:
         d, como = _ler_conta(conta, bits, com_sinal)
+        P, R = painel_aritmetica(d, "✏️", "Seu problema", "os dados que você digitou", como)
+    except ErroAluno:
+        raise
     except ValueError as e:
-        raise ErroAluno(str(e)) from None
-    P, R = painel_aritmetica(d, "✏️", "Seu problema", "os dados que você digitou", como)
+        from .cenario import _mensagem
+        raise ErroAluno(_mensagem(e)) from None
     P.objetivo = objetivo_padrao(R)
     apresentar(P, 1, ia, TEMA, COTIDIANO)
     return {"R": R, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}
@@ -559,11 +609,12 @@ def conferir_aritmetica(atual, resposta):
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
     R = atual["R"]
-    qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
+    _cod = atual.get("exemplo", {}).get("codigo")
+    qual = f"item {_cod}" if _cod else "seu problema"
     r = str(resposta or "").strip()
     if not r:
         extra = " Se quiser, escreva depois dos bits se houve estouro: 10010110 estouro." if R["tipo"] == "c2" else ""
-        caixa(f"Faça a conta do item {qual} no papel, digite os bits do resultado no campo minha_resposta (por "
+        caixa(f"Faça a conta do {qual} no papel, digite os bits do resultado no campo minha_resposta (por "
               f"exemplo: 10010) e aperte ▶." + extra, "info", "Como usar:")
         return None
     palavras = r.lower().replace(",", " ").split()
@@ -573,19 +624,27 @@ def conferir_aritmetica(atual, resposta):
             caixa("Digite o número em decimal, com o sinal se for negativo (ex.: -76).", "info", "Como usar:")
             return None
         dado = int(m.group(0).replace("−", "-").replace(" ", ""))
-        caixa(f"Conferindo a sua resposta para {qual}.", "info")
+        caixa(f"Conferindo a sua resposta para o {qual}.", "info")
         ok = dado == R["valor"]
-        veredito(ok, f"Certo: {R['x']} vale {R['valor']}." if ok else
-                 (f"Não: {dado} seria a leitura " + ("sem sinal" if R["com_sinal"] else "com sinal")
-                  + f"; {'com' if R['com_sinal'] else 'sem'} sinal, os pesos dão outro número."
+        menos = lambda k: str(k).replace("-", "−")
+        veredito(ok, f"{R['x']} lido {'com' if R['com_sinal'] else 'sem'} sinal vale {menos(R['valor'])}." if ok else
+                 (f"{menos(dado)} seria a leitura " + ("sem sinal" if R["com_sinal"] else "com sinal")
+                  + f"; o item pede a leitura {'com' if R['com_sinal'] else 'sem'} sinal, e os pesos dão outro número."
                   if dado in (int(R["x"], 2), int(R["x"], 2) - 2 ** R["n"]) else
-                  "Não: some de novo os pesos dos bits 1 (o bit de sinal pesa negativo)."))
+                  "Some de novo os pesos dos bits 1" + (": o bit de sinal pesa negativo." if R["com_sinal"] else ".")))
         return ok
     bits = next((p for p in palavras if set(p) <= {"0", "1"}), "")
-    caixa(f"Conferindo a sua resposta para {qual}.", "info")
+    fala_estouro = R["tipo"] == "c2" and any("estouro" in p for p in palavras)
+    if not bits and not fala_estouro:
+        caixa(f"Não encontrei os bits do resultado em «{r}». Digite só 0 e 1 (por exemplo: 10010)"
+              + (" e, se quiser, a palavra estouro ou sem estouro depois dos bits." if R["tipo"] == "c2" else "."),
+              "aviso", "Como usar:")
+        return None
+    caixa(f"Conferindo a sua resposta para o {qual}.", "info")
     out = conferir_bits(bits, R["resultado"], "o resultado") if bits else None
-    if R["tipo"] == "c2" and any("estouro" in p for p in palavras):
+    if fala_estouro:
         disse = not any(p in ("sem", "não", "nao") for p in palavras)
-        veredito(disse == R["estouro"], ("Certo: " if disse == R["estouro"] else "Não: ")
-                 + ("houve estouro." if R["estouro"] else "não houve estouro."))
+        veredito(disse == R["estouro"], ("Houve estouro: " if R["estouro"] else "Não houve estouro: ")
+                 + "no bit de sinal, o vai-um que entra é " + ("diferente do" if R["estouro"] else "igual ao")
+                 + " que sai.")
     return out

@@ -21,6 +21,11 @@ from .numeros import Conta, _passo
 # =============================================================== formas de onda
 
 
+def _n(n, um, varios):
+    """'1 bit' / '3 bits': o número com a palavra no singular ou no plural."""
+    return f"{n} {um if n == 1 else varios}"
+
+
 def onda(x) -> list:
     """'0011010' (ou lista) -> [0,0,1,1,0,1,0]. Ignora espaços, '_' e '|'."""
     if isinstance(x, str):
@@ -210,8 +215,8 @@ def proximo_estado(tipo: str, q: int, **e) -> int | None:
 TABELA_CARACTERISTICA = {
     "SR": [((0, 0), "Q (mantém)"), ((0, 1), "0 (reset)"), ((1, 0), "1 (set)"), ((1, 1), "proibido")],
     "D": [((0,), "0"), ((1,), "1")],
-    "JK": [((0, 0), "Q (mantém)"), ((0, 1), "0 (reset)"), ((1, 0), "1 (set)"), ((1, 1), "Q' (alterna)")],
-    "T": [((0,), "Q (mantém)"), ((1,), "Q' (alterna)")],
+    "JK": [((0, 0), "Q (mantém)"), ((0, 1), "0 (reset)"), ((1, 0), "1 (set)"), ((1, 1), "Q' (inverte)")],
+    "T": [((0,), "Q (mantém)"), ((1,), "Q' (inverte)")],
 }
 EQUACAO_CARACTERISTICA = {"SR": "Q+ = S + R'Q  (com S·R = 0)", "D": "Q+ = D", "JK": "Q+ = JQ' + K'Q",
                           "T": "Q+ = T ⊕ Q"}
@@ -245,11 +250,11 @@ def _descreve(tipo, q, e, q1):
     if tipo == "D":
         return f"D={e['D']}: Q copia D"
     if tipo == "T":
-        return "T=1: alterna" if e["T"] else "T=0: mantém"
+        return "T=1: inverte" if e["T"] else "T=0: mantém"
     a, b = ENTRADAS_FF[tipo]
     x, y = e[a], e[b]
     if x and y:
-        return "J=K=1: alterna" if tipo == "JK" else "S=R=1: PROIBIDO"
+        return "J=K=1: inverte" if tipo == "JK" else "S=R=1: PROIBIDO"
     if x:
         return f"{a}=1: liga (Q=1)"
     if y:
@@ -277,7 +282,7 @@ def flipflop(tipo: str, clk, borda: str = "subida", q0=0, pre=None, clr=None, **
         raise ValueError("tipo de flip-flop: 'SR', 'D', 'JK' ou 'T'")
     falta = [k for k in ENTRADAS_FF[tipo] if k not in entradas]
     if falta:
-        raise ValueError(f"o flip-flop {tipo} precisa da(s) entrada(s) {', '.join(falta)}")
+        raise ValueError(f"o flip-flop {tipo} precisa {'da entrada' if len(falta) == 1 else 'das entradas'} {', '.join(falta)}")
     sinais = {"CLK": onda(clk)}
     for k in ENTRADAS_FF[tipo]:
         sinais[k] = onda(entradas[k])
@@ -494,7 +499,7 @@ def contador_assincrono(n_bits: int, pulsos: int, modulo: int | None = None, tpd
         txt = " → ".join(format(v, f"0{n_bits}b") for v in caminho)
         if len(caminho) > 2:
             transientes.append((k + 1, txt))
-        porque = "Cada FF alterna quando a sua entrada de relógio desce."
+        porque = "Cada FF inverte quando a sua entrada de relógio desce."
         if tpd and len(caminho) > 2:
             porque += (" Os FFs mudam um depois do outro (cada um espera o anterior, com atraso tpd), "
                        "então o contador passa por estados intermediários falsos antes de chegar ao certo.")
@@ -539,7 +544,7 @@ def conferir_onda(resposta, gabarito, nome: str = "Q", marcas=None, mostrar: boo
     if not dif:
         return veredito(True, f"A forma de onda de {nome} está correta em todos os {len(g)} instantes.", mostrar)
     t0 = dif[0]
-    msg = (f"A sua onda de {nome} difere em {len(dif)} instante(s); o primeiro é t = {t0}: você pôs {r[t0]}, "
+    msg = (f"A sua onda de {nome} difere em {_n(len(dif), 'instante', 'instantes')}; o primeiro é t = {t0}: você pôs {r[t0]}, "
            f"o certo é {g[t0]}.")
     if marcas:
         antes = [k + 1 for k, m in enumerate(marcas) if m <= t0]
@@ -757,7 +762,7 @@ def conferir_equacao(resposta: str, variaveis, mintermos, irrelevantes, nomes: d
     if erradas:
         i, val, z = erradas[0]
         linha = ", ".join(f"{nomes.get(v, v)} = {b}" for v, b in val.items())
-        return veredito(False, f"{nome}: a sua resposta erra em {len(erradas)} linha(s) da tabela; por exemplo, com "
+        return veredito(False, f"{nome}: a sua resposta erra em {_n(len(erradas), 'linha', 'linhas')} da tabela; por exemplo, com "
                                f"{linha} ela dá {z}, e o certo é {1 - z}. Refaça o mapa olhando essa célula.", mostrar)
     minimo = _minimizar(vs, sorted(m), sorted(x))
     if literais(r) > literais(minimo):
@@ -807,10 +812,10 @@ def projetar_contador(sequencia, tipo_ff: str = "JK", n_bits: int | None = None,
     # 1. flip-flops
     etapas["flipflops"] = [_passo(
         "Contar os flip-flops", f"maior estado = {max(seq)}", f"{n} flip-flops: {', '.join(vq)}",
-        f"Cada flip-flop guarda um bit do estado. {max(seq)} = {fmt(max(seq))} precisa de {nmin} bit(s); "
+        f"Cada flip-flop guarda um bit do estado. {max(seq)} = {fmt(max(seq))} precisa de {_n(nmin, 'bit', 'bits')}; "
         f"com {n} flip-flops existem {2 ** n} estados, e a sequência usa {len(seq)}.",
         regra="quantos flip-flops",
-        notar=(f"sobram {len(livres)} estado(s) não usado(s): {', '.join(map(str, livres))}." if livres
+        notar=(f"{'sobra' if len(livres) == 1 else 'sobram'} {_n(len(livres), 'estado não usado', 'estados não usados')}: {', '.join(map(str, livres))}." if livres
                else "todos os estados são usados."))]
     # 2. tabela de transição
     trans, p_tr = [], []
@@ -925,7 +930,7 @@ def projetar_contador(sequencia, tipo_ff: str = "JK", n_bits: int | None = None,
         if not entra:
             trava.append(u)
         p_nu.append(_passo(f"Estado não usado {u}", fmt(u), " → ".join(map(str, cam)),
-                           (f"Entra na sequência depois de {len(cam) - 1} pulso(s): o contador se recupera sozinho."
+                           (f"Entra na sequência depois de {_n(len(cam) - 1, 'pulso', 'pulsos')}: o contador se recupera sozinho."
                             if entra else "NÃO entra na sequência: o contador fica preso num laço fora da contagem "
                             "(travamento). Corrija mandando esse estado para o início (nao_usados='inicio')."),
                            regra="auto-inicialização" if entra else "travamento"))
@@ -1067,7 +1072,7 @@ class MaquinaEstados:
         etapas["codificacao"] = [_passo(
             "Codificar os estados", ", ".join(map(str, self.estados)),
             ", ".join(f"{s}={fmt(cod[s])}" for s in self.estados),
-            f"{len(self.estados)} estados precisam de {k} flip-flop(s) ({', '.join(vq)}), pois 2^{k} = {2 ** k} "
+            f"{len(self.estados)} estados precisam de {_n(k, 'flip-flop', 'flip-flops')} ({', '.join(vq)}), pois 2^{k} = {2 ** k} "
             f"≥ {len(self.estados)}. Cada estado recebe um código binário.", regra="codificação",
             notar=(f"os códigos {', '.join(fmt(c) for c in livres)} não são usados e viram irrelevantes (X)."
                    if livres else "todos os códigos são usados."))]
@@ -1327,7 +1332,7 @@ def detector_sequencia(padrao: str, tipo: str = "moore", sobreposicao: bool = Tr
                 j = _sufixo_prefixo(base, p, k)
                 if sobreposicao:
                     porque = (f"Padrão completo; chegou {b}. Com sobreposição, os bits finais '{base}' ainda podem "
-                              f"ser começo de outro '{p}': o maior começo que casa tem {j} bit(s).")
+                              f"ser começo de outro '{p}': o maior começo que casa tem {_n(j, 'bit', 'bits')}.")
                 else:
                     porque = f"Padrão completo; sem sobreposição recomeçamos do zero com o bit {b}."
             else:
@@ -1340,7 +1345,7 @@ def detector_sequencia(padrao: str, tipo: str = "moore", sobreposicao: bool = Tr
                     if sobreposicao:
                         j = _sufixo_prefixo(p, p, k - 1)
                         porque = (f"Completou '{p}': Z=1 nesta transição. Com sobreposição, o final de '{p}' "
-                                  f"que ainda é começo do padrão tem {j} bit(s).")
+                                  f"que ainda é começo do padrão tem {_n(j, 'bit', 'bits')}.")
                     else:
                         j = 0
                         porque = f"Completou '{p}': Z=1; sem sobreposição, recomeçamos do zero."
@@ -1350,7 +1355,7 @@ def detector_sequencia(padrao: str, tipo: str = "moore", sobreposicao: bool = Tr
                         porque = f"Esperávamos {p[i]} e chegou {b}: o padrão avança ('{s}')."
                     else:
                         porque = (f"Esperávamos {p[i]} e chegou {b}: '{s}' não continua o padrão. O maior final de "
-                                  f"'{s}' que é começo de '{p}' tem {j} bit(s) ('{p[:j]}'), então vamos para S{j}.")
+                                  f"'{s}' que é começo de '{p}' tem {_n(j, 'bit', 'bits')} ('{p[:j]}'), então vamos para S{j}.")
             if tipo == "mealy" and j >= k:
                 j = _sufixo_prefixo(p, p, k - 1)
             trans[(nomes[i], int(b))] = f"S{j}"
@@ -1370,6 +1375,20 @@ def detector_sequencia(padrao: str, tipo: str = "moore", sobreposicao: bool = Tr
             cad = "".join(bits)
             _confere_detector(m, cad, p, tipo, sobreposicao)
     return m, passos
+
+
+def detector_ingenuo(padrao: str, tipo: str = "moore"):
+    """O erro comum da aula 24: o detector com sobreposição desenhado mandando para S0 TODO bit que não avança
+    (em vez de ir para o maior começo do padrão que ainda casa). Serve só para mostrar o erro: perde ocorrências."""
+    certa, _ = detector_sequencia(padrao, tipo, True)
+    p = "".join(str(b) for b in onda(padrao))
+    trans = {}
+    for (s, x), dest in certa.transicoes.items():
+        i = int(s[1:])
+        avanca = i < len(p) and x == int(p[i])
+        trans[(s, x)] = dest if avanca else "S0"
+    return MaquinaEstados(certa.tipo, certa.estados, trans, certa.saidas, "S0",
+                          descricao=f"detector de '{p}' com todo bit que não avança voltando a S0 (erro comum)")
 
 
 def _confere_detector(m, cadeia, p, tipo, sobreposicao):
@@ -1475,8 +1494,10 @@ def desenhar_maquina(m: "MaquinaEstados", atual=None, aresta=None, ax=None, titu
 
 
 def desenhar_trajetoria(m: "MaquinaEstados", entradas=None, pulsos=None, max_quadros: int = 8):
-    """Um quadro por pulso de relógio: o estado atual e a transição tomada destacados,
-    com a entrada e a saída daquele pulso no título do quadro."""
+    """Um quadro por borda do relógio (contadas a partir de 1, como na aula): o estado atual e a transição tomada
+    destacados. No título: a entrada lida na borda e o estado em que a máquina entra; na Moore com entrada, o Z
+    desse estado de chegada (é o Z "depois da borda" da aula); na Mealy, o Z que vale antes da borda, com o bit
+    ainda no fio; sem entrada (gerador), o Z do estado de onde se sai."""
     import matplotlib.pyplot as plt
     sim = m.simular(entradas, pulsos)[:max_quadros]
     nq = len(sim)
@@ -1489,9 +1510,13 @@ def desenhar_trajetoria(m: "MaquinaEstados", entradas=None, pulsos=None, max_qua
     for k, o in enumerate(sim):
         x = o["x"]
         if hasattr(m, "nomes_ent"):     # máquina dada pela tabela: a condição e as saídas por nome
-            tit = f"pulso {k + 1}: entrada {o.get('entrada', x)} ({x}) → {o['proximo']}"
+            tit = f"borda {k + 1}: entrada {o.get('entrada', x)} ({x}) → {o['proximo']}"
+        elif x is None:                 # gerador: não há entrada; Z é a saída do estado atual
+            tit = f"borda {k + 1}: Z={o['z']} → {o['proximo']}"
+        elif m.tipo == "moore":         # o aviso da Moore é o Z do estado em que ela entra nesta borda
+            tit = f"borda {k + 1}: X={x} → {o['proximo']} (Z={m.saidas[o['proximo']]})"
         else:
-            tit = f"pulso {k + 1}: " + (f"X={x}, " if x is not None else "") + f"Z={o['z']} → {o['proximo']}"
+            tit = f"borda {k + 1}: X={x}, Z={o['z']} → {o['proximo']}"
         m.desenhar(ax=axs[k], titulo=tit, atual=o["estado"], aresta=(o["estado"], x), compacto=True)
     for a in axs[nq:]:
         a.axis("off")
@@ -1616,7 +1641,7 @@ def simular_dados(dados: dict):
         muda = [k + 1 for k, t in enumerate(eds)
                 if any(len(onda(v)) > t and onda(v)[t] != onda(v)[t - 1] for v in e.values())]
         if muda:
-            passos.append(_passo("Atenção: entrada mudando junto com a borda", f"borda(s) {', '.join(map(str, muda))}",
+            passos.append(_passo("Atenção: entrada mudando junto com a borda", f"{'borda' if len(muda) == 1 else 'bordas'} {', '.join(map(str, muda))}",
                                  "vale o valor de antes da borda",
                                  "Nessas bordas a entrada muda no mesmo instante em que o relógio sobe. Pela regra da "
                                  "aula, o flip-flop usa o valor que a entrada tinha logo ANTES da borda (ela precisa "
@@ -2012,7 +2037,7 @@ def projetar_geral(estados, codigos, entradas, proximo, saidas, moore=True, tipo
                 if z is not None:
                     assert zs[nm] == int(z), f"saída {nm} diverge em {s}, {v}"
     p_cod = [_passo("Codificar os estados", ", ".join(map(str, estados)), ", ".join(f"{s}={codigos[s]}" for s in estados),
-                    f"{len(estados)} estados com {k} flip-flop(s) ({', '.join(vq)}). Cada estado recebe um código.",
+                    f"{len(estados)} estados com {_n(k, 'flip-flop', 'flip-flops')} ({', '.join(vq)}). Cada estado recebe um código.",
                     regra="codificação",
                     notar=(f"os códigos {', '.join(format(c, f'0{k}b') for c in livres)} não são usados: viram X."
                            if livres else "todos os códigos são usados."))]
@@ -2074,7 +2099,7 @@ class MaquinaGeral(MaquinaEstados):
         self.regras = {s: [(c, self._condicao(c), d) for c, d in tr.get(s, {}).items()] for s in self.estados}
         falta = [s for s in self.estados if s not in tr]
         if falta:
-            raise ValueError(f"faltam as transições do(s) estado(s) {', '.join(falta)}")
+            raise ValueError(f"faltam as transições {'do estado' if len(falta) == 1 else 'dos estados'} {', '.join(falta)}")
         destinos = {d for s in tr for d in tr[s].values()}
         if not destinos <= set(self.estados):
             raise ValueError(f"transição para estado que não existe: {', '.join(sorted(destinos - set(self.estados)))}")

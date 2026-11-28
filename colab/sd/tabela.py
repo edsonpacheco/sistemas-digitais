@@ -265,8 +265,9 @@ def conferir(resposta, gabarito, variaveis=None, irrelevantes=(), minimo=False, 
     vs, col, desc = _gabarito(gabarito, _vars_de(r), variaveis, irrelevantes)
     sobra = [v for v in _vars_de(r) if v not in vs]
     if sobra:
-        c = Conferencia(False, f"A sua resposta usa a(s) variável(is) {', '.join(sobra)}, que não existe(m) no "
-                               f"problema (variáveis: {', '.join(vs)}).")
+        c = Conferencia(False, (f"A sua resposta usa a variável {sobra[0]}, que não existe" if len(sobra) == 1 else
+                                f"A sua resposta usa as variáveis {', '.join(sobra)}, que não existem")
+                        + f" no problema (variáveis: {', '.join(vs)}).")
         _mostrar_conf(c, mostrar)
         return c
     vr = vetor(r, vs)
@@ -350,6 +351,7 @@ def conferir_coluna(coluna, gabarito, variaveis=None, mostrar=True) -> Conferenc
                           f"{substituir(g, vals)} = {(v >> i) & 1}, e você escreveu {col[i]}")
         tab = Tabela(vs, ["certo", "sua"], [[(v >> i) & 1 for i in range(N)], [int(x) for x in col]])
         c = Conferencia(False, f"{plural(len(erradas), 'linha errada', 'linhas erradas')}: "
-                               f"{', '.join(map(str, erradas))}. " + "; ".join(contas) + ".", erradas, tabela=tab)
+                               f"{', '.join(map(str, erradas))}. Veja a conta: " + "; ".join(contas) + ".", erradas,
+                        tabela=tab)
     _mostrar_conf(c, mostrar)
     return c

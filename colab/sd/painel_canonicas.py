@@ -17,6 +17,8 @@ __all__ = ["resolver_canonicas", "meu_canonicas", "conferir_canonicas", "painel_
 
 TEMA = "Formas canônicas: escrever uma função direto da tabela-verdade, com mintermos (SOP) ou maxtermos (POS)"
 COTIDIANO = "a lista de presença, um interruptor que acende uma lâmpada só, a chamada da turma"
+from .cenario import nome_em_prosa as _np
+
 CHAVES = ["tabela", "tente", "mintermos", "sop", "pos", "simplificar"]
 SECAO_CHAVE = {3: "tabela", 4: "sop", 5: "pos", 6: "simplificar", 7: "tabela", 8: "sop", 9: "pos"}
 CAMPOS_MEU = [
@@ -74,7 +76,7 @@ def painel_canonicas(C, codigo="", titulo="", origem="", contexto="", lista=Fals
     f = formatar
     vs, s = C.variaveis, C.saida
     N = 1 << len(vs)
-    dados = (f"entradas {', '.join(vs)}; a saída {s} vale 1 nas linhas {_lista(C.mintermos) or '(nenhuma)'}"
+    dados = (f"entradas {', '.join(vs)}; a saída {_np(s)} vale 1 nas linhas {_lista(C.mintermos) or '(nenhuma)'}"
              + (f"; linhas que nunca acontecem (X): {_lista(C.irrelevantes)}" if C.irrelevantes else "") + ".")
     P = Painel(codigo, titulo, origem, contexto, dados)
     if lista:   # passo 1 = só o enunciado; nada do que o exercício pede antes de "Veja a resolução"
@@ -83,7 +85,7 @@ def painel_canonicas(C, codigo="", titulo="", origem="", contexto="", lista=Fals
     col = [1 if i in C.mintermos else ("X" if i in C.irrelevantes else 0) for i in range(N)]
     P.passo("A tabela-verdade", tabela_fig(de_coluna(vs, col, nome=s), titulo="a tabela (1 em verde)"), chave="tabela",
             secao="3",
-            feito=f"A tabela tem {N} linhas; a saída {s} vale 1 em {len(C.mintermos)} "
+            feito=f"A tabela tem {N} linhas; a saída {_np(s)} vale 1 em {len(C.mintermos)} "
                   f"{_pl(len(C.mintermos), 'delas', 'delas')} e 0 em {len(C.maxtermos)}.",
             porque=f"Cada linha tem um número: as entradas lidas como número binário ({vs[0]} é o bit mais "
                    f"significativo).",
@@ -132,7 +134,7 @@ def painel_canonicas(C, codigo="", titulo="", origem="", contexto="", lista=Fals
 
 
 def objetivo_padrao(C):
-    return (f"escrever {C.saida} direto da tabela-verdade, como soma de mintermos (Σm) e como produto de maxtermos "
+    return (f"escrever {_np(C.saida)} direto da tabela-verdade, como soma de mintermos (Σm) e como produto de maxtermos "
             f"(ΠM), e comparar com a forma mínima.")
 
 
@@ -206,10 +208,11 @@ def conferir_canonicas(atual, resposta):
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
     C = atual["C"]
-    qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
+    _cod = atual.get("exemplo", {}).get("codigo")
+    qual = f"item {_cod}" if _cod else "seu problema"
     t = str(resposta or "").strip()
     if not t:
-        caixa(f"Escreva a resposta do item {qual} e aperte ▶. Vale a soma de mintermos (A'BC + AB'C + ...), o "
+        caixa(f"Escreva a resposta do {qual} e aperte ▶. Vale a soma de mintermos (A'BC + AB'C + ...), o "
               f"produto de maxtermos ((A + B + C)(A + B' + C)...), a notação curta Σm(3, 5, 6, 7) ou ΠM(0, 1, 2, 4) "
               f"(também m(...) e M(...)), ou qualquer soma de produtos ou produto de somas. O programa diz se é a mesma "
               f"função e em que forma ela está.", "info", "Como usar:")
@@ -227,9 +230,9 @@ def conferir_canonicas(atual, resposta):
             return True
         partes = []
         if faltam:
-            partes.append(f"faltam as linhas {', '.join(map(str, faltam))}")
+            partes.append(_pl(len(faltam), f"falta a linha {faltam[0]}", f"faltam as linhas {_lista(faltam)}"))
         if sobram:
-            partes.append(f"sobram as linhas {', '.join(map(str, sobram))}"
+            partes.append(_pl(len(sobram), f"sobra a linha {sobram[0]}", f"sobram as linhas {_lista(sobram)}")
                           + (" (as irrelevantes não entram)" if set(sobram) & set(C.irrelevantes) else ""))
         dica = ("Lembre: os mintermos são as linhas em que a saída vale 1." if m else
                 "Lembre: os maxtermos são as linhas em que a saída vale 0.")
@@ -259,13 +262,20 @@ def erro_comum_canonicas(atual=None):
     from .expr import Var, Not, Or
     from .tabela import conferir
     from .cenario import caixa
+    from .expr import formatar
     C = (atual or {}).get("C")
     vs = C.variaveis if C else list("ABC")
-    i = C.maxtermos[0] if C and C.maxtermos else 5
     n = len(vs)
+    # a linha do exemplo: uma em que a saída vale 0 e os bits não são todos iguais (com 000 ou 111 o erro não ensina
+    # nada); de preferência a linha 2, que é a do slide "erro comum" da aula 09 (010 na caldeira)
+    cand = [i for i in (C.maxtermos if C else [2]) if 0 < i < (1 << n) - 1]
+    i = 2 if 2 in cand else (cand[0] if cand else (C.maxtermos[0] if C and C.maxtermos else 2))
     bits = format(i, f"0{n}b")
     errado = Or(*[Var(v) if b == "1" else Not(Var(v)) for v, b in zip(vs, bits)])   # a regra do mintermo, trocada
     certo = maxtermo(i, vs)
-    caixa(f"Linha {i} ({bits}): o maxtermo certo é {certo}; com a regra do mintermo sai {errado}. Veja onde discordam:",
+    outra = (1 << n) - 1 - i
+    caixa(f"Linha {i} ({bits}): o maxtermo certo é {formatar(certo)} (o bit 1 entra barrado). Com a regra do mintermo "
+          f"(barrar o bit 0) sai {formatar(errado)}: essa soma vale 1 na linha {i} e só vale 0 na linha {outra} "
+          f"({format(outra, f'0{n}b')}). Ela é o maxtermo de outra linha. Veja onde as duas discordam:",
           "info", "O erro, com uma linha do item escolhido:")
     return conferir(errado, certo, variaveis=vs)

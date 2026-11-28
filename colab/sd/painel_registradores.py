@@ -141,7 +141,7 @@ def _contador(P, d, lista, sim):
     N = r.extra["N"]
     dec = bool(d.get("decrescente")) or str(d.get("sentido", "")).startswith("decr")
     P.passo("Divisores em fila", None, chave="fila", secao="4",
-            corpo_html=tabela_html(["flip-flop", "o clock dele vem de", "ele alterna quando"],
+            corpo_html=tabela_html(["flip-flop", "o clock dele vem de", "ele inverte quando"],
                                    [[f"FF{i} (Q{i})", "o clock" if i == 0 else (f"Q{i - 1}'" if dec else f"Q{i - 1}"),
                                      "o clock desce" if i == 0 else f"Q{i - 1} {'sobe' if dec else 'desce'}"]
                                     for i in range(nb)]),
@@ -165,7 +165,7 @@ def _contador(P, d, lista, sim):
         ps = r.passos[k - 1]
         P.passo(f"Pulso {k}", ax.figure, chave=f"pulso_{k}", secao="4",
                 feito=f"Na descida {k} do clock: {ps['depois']}.",
-                porque="Cada flip-flop alterna quando a sua entrada de clock desce.",
+                porque="Cada flip-flop T, com T = 1, inverte quando a sua entrada de clock desce.",
                 repare=(ps["porque"].split(". ", 1)[1] if ". " in ps["porque"] else "A faixa laranja é este pulso."))
     if len(r.resultado) > TETO:
         P.passo(f"Pulsos {TETO + 1} a {len(r.resultado)}", None, chave="pulsos_resto", secao="4",
@@ -189,8 +189,8 @@ def _contador(P, d, lista, sim):
         P.passo("Cada flip-flop divide por 2", None, chave="frequencias", secao="4",
                 corpo_html=tabela_html(["saída", "frequência"], sim["frequencias"]),
                 feito="Cada saída tem metade da frequência da anterior.",
-                porque="Cada flip-flop T divide por 2.", repare="Para chegar a 1 Hz a partir de 32 768 Hz bastam 15 "
-                                                                 "flip-flops.")
+                porque="Cada flip-flop T divide por 2.", repare="Para chegar a 1 Hz a partir de 32 768 Hz são precisos "
+                                                                 "15 flip-flops em fila (2^15 = 32 768).")
     if int(d.get("tpd", d.get("atraso_tpd", 1 if d.get("tpd_ns") else 0)) or 0):
         tr = r.extra["transientes"]
         k, txt = max(tr, key=lambda x: x[1].count("→")) if tr else (1, "")
@@ -231,14 +231,68 @@ def _contador(P, d, lista, sim):
     return {"tipo": "contador", "resultado": final, "contagem": r.resultado}
 
 
+def _freq(f):
+    f = float(f)
+    return f"{f / 1e6:g} MHz" if f >= 1e6 else f"{f / 1e3:g} kHz" if f >= 1e3 else f"{f:g} Hz"
+
+
+def _resumo(d, sim):
+    """Os dados do item em uma linha, com os nomes da aula (e não os campos internos do registro)."""
+    t = str(d.get("tipo", "")).upper()
+    tit = str(sim["titulo"]).replace(", tpd = 1", "")
+    bits = lambda v: "".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v)
+    if t == "CONT_ASSINC":
+        p = [tit, _pl(int(d.get("pulsos", 0) or len(sim["conta"].resultado)), "um pulso de clock",
+                      f"{int(d.get('pulsos', 0) or len(sim['conta'].resultado))} pulsos de clock")]
+        if int(d.get("inicial", 0) or 0):
+            p.append(f"começa em {int(d['inicial'])}")
+        if d.get("tpd_ns"):
+            p.append(f"atraso de {d['tpd_ns']:g} ns por flip-flop")
+        if d.get("f_clock_hz") or d.get("freq_hz"):
+            p.append(f"clock de {_freq(d.get('f_clock_hz') or d.get('freq_hz'))}")
+        if isinstance(d.get("cascata"), dict):
+            p.append(f"em cascata com um contador de módulo {d['cascata'].get('modulo')}")
+        return "; ".join(p)
+    if d.get("realimentacao") or d.get("realimenta"):
+        return f"{tit}; começa em {d.get('inicial', '')}"
+    if t in ("SIPO", "SISO"):
+        return (f"{tit}; entrada série {d.get('entrada_serie', '')} (o bit da esquerda entra primeiro); começa em "
+                f"{d.get('inicial', '0' * int(d.get('bits', 4)))}")
+    if t == "PISO":
+        k = max(0, len(d.get("sh_ld", [])) - 1)
+        return f"{tit}; uma borda de carga e {_pl(k, 'um deslocamento', f'{k} deslocamentos')}"
+    if t == "PIPO":
+        return (f"{tit}; palavras nas entradas, borda a borda: {', '.join(map(str, d.get('entradas', [])))}; LOAD = "
+                f"{bits(d.get('load', []))}; começa em {d.get('inicial', '')}")
+    if t == "UNIVERSAL":
+        return (f"{tit}; começa em {d.get('inicial', '0000')}; modos S1 S0, borda a borda: {', '.join(d.get('modos', []))}"
+                + "".join(f"; {k} = {bits(d[k])}" for k in ("SR", "SL") if d.get(k))
+                + (f"; carga {d['carga']}" if d.get("carga") else ""))
+    return tit
+
+
+def _inteiro(texto, campo, exemplo, minimo, maximo):
+    try:
+        v = int(str(texto).strip())
+    except ValueError:
+        raise ErroAluno(f"Em {campo}, escreva um número inteiro (por exemplo {exemplo}); veio '{texto}'.") from None
+    if not minimo <= v <= maximo:
+        raise ErroAluno(f"Em {campo}, o número vai de {minimo} a {maximo}; veio {v}.")
+    return v
+
+
 def painel_registradores(d, codigo="", titulo="", origem="", contexto="", lista=False):
     from .sequencial import simular_registro
     try:
         sim = simular_registro(d)
     except (ValueError, KeyError) as e:
-        raise ErroAluno(f"Não consegui simular este registrador: {e}") from None
-    resumo = ", ".join(f"{k} = {v}" for k, v in d.items() if k not in ("tipo",) and not isinstance(v, dict))
-    P = Painel(codigo, titulo, origem, contexto, f"{sim['titulo']}; {resumo}.")
+        raise ErroAluno(f"Não consegui simular este registrador: {str(e).strip(chr(39)).rstrip('.')}. Confira os "
+                        f"bits (só 0 e 1) e o tamanho de cada palavra.") from None
+    try:
+        resumo = _resumo(d, sim)
+    except (KeyError, ValueError, TypeError):
+        resumo = str(sim["titulo"])
+    P = Painel(codigo, titulo, origem, contexto, resumo + ".")
     R = _contador(P, d, lista, sim) if "conta" in sim else _registrador(P, d, lista, sim)
     R["dados"] = dict(d)
     return P, R
@@ -310,7 +364,8 @@ def _campos(R):
 def resolver_registradores(exemplos, item, ia=True):
     ex = escolher(exemplos, item)
     if ex.get("meu"):
-        como_fazer_o_meu(CAMPOS_MEU, {"tipo": "SIPO", "bits": "4", "dados": "1011"})
+        como_fazer_o_meu(CAMPOS_MEU, {"tipo": "SIPO", "bits": "4", "dados": "1011"},
+                         nota_exemplo="o SIPO que recebe 1011, para copiar")
         return {"meu_pendente": True, "exemplos": exemplos}
     P, R = painel_registradores(ex["dados"], ex.get("codigo", ""), rotulo_sem_codigo(ex), ex.get("origem", ""),
                                 ex.get("contexto", ""), lista=eh_lista(ex))
@@ -360,7 +415,11 @@ def _dados_194(n, texto):
 def _dados_contador(n, texto, dec):
     kv, pos = _chaves(texto.replace(",", ";"))
     num = lambda x: float(re.sub(r"[^\d.]", "", x) or 0)
-    N = int(num(kv.get("n", kv.get("modulo", pos[0] if pos else ""))) or 2 ** n)
+    bruto = str(kv.get("n", kv.get("modulo", pos[0] if pos else "")))
+    if bruto.strip() and not re.search(r"\d", bruto):
+        raise ErroAluno(f"No contador, o campo dados é o módulo N, um número (por exemplo 10); veio '{bruto}'. Vazio = "
+                        f"conta até 2^bits.")
+    N = int(num(bruto) or 2 ** n)
     if not 2 <= N <= 2 ** n:
         raise ErroAluno(f"Com {n} flip-flops o módulo N vai de 2 a {2 ** n}.")
     pulsos = int(num(kv["pulsos"])) if "pulsos" in kv else (int(num(pos[1])) if len(pos) > 1 else min(2 * N, 32))
@@ -382,7 +441,7 @@ def _dados_contador(n, texto, dec):
 
 def _dados_meu(tipo, bits, dados):
     t = str(tipo).strip()
-    n = int(str(bits).strip() or 4)
+    n = _inteiro(str(bits).strip() or "4", "bits", "4", 2, 8)
     if t == "74194":
         return _dados_194(n, dados)
     if t.startswith("contador"):
@@ -392,13 +451,21 @@ def _dados_meu(tipo, bits, dados):
     ini = kv.get("inicial", "").replace(" ", "")
     if ini and (len(ini) != n or set(ini) - {"0", "1"}):
         raise ErroAluno(f"O estado inicial tem {n} bits, na ordem Q0...Q{n - 1} (ex.: {'1' + '0' * (n - 1)}).")
+    if t in ("SIPO", "SISO", "PISO") and (not v or set(v) - {"0", "1"}):
+        raise ErroAluno(f"No campo dados do {t}, escreva os bits só com 0 e 1 (por exemplo 1011); veio "
+                        f"'{pos[0] if pos else ''}'.")
     if t in ("SIPO", "SISO"):
         return {"tipo": t, "bits": n, "inicial": ini or "0" * n, "entrada_serie": v}
     if t == "PISO":
-        k = int(kv.get("deslocamentos", n))
+        if len(v) > n:
+            raise ErroAluno(f"A palavra a carregar tem {len(v)} bits, mas o registrador tem {n} flip-flops: aumente o "
+                            f"campo bits ou encurte a palavra.")
+        k = _inteiro(kv.get("deslocamentos", n), "deslocamentos", "3", 0, 32)
         return {"tipo": t, "bits": n, "carga": v.rjust(n, "0"), "sh_ld": [0] + [1] * k, "entrada_serie": "0" * (k + 1)}
     if t == "PIPO":
         palavras = [x for x in re.split(r"[,\s]+", (pos[0] if pos else "")) if x]
+        if any(set(x) - {"0", "1"} or len(x) > n for x in palavras):
+            raise ErroAluno(f"No PIPO, cada palavra tem até {n} bits, só com 0 e 1 (por exemplo 1011, 0110).")
         load = _bits_lista(kv["load"], "load") if "load" in kv else [1] + [0] * max(1, len(palavras) - 1)
         palavras = [x.rjust(n, "0") for x in palavras] or ["0" * n]
         m = max(len(load), len(palavras))
@@ -408,8 +475,11 @@ def _dados_meu(tipo, bits, dados):
     if t in ("anel", "Johnson"):
         d = {"tipo": "SIPO", "bits": n, "inicial": (v or ("1" + "0" * (n - 1) if t == "anel" else "0" * n)).ljust(n, "0"),
              "realimenta": t.lower()}
+        if set(d["inicial"]) - {"0", "1"} or len(d["inicial"]) != n:
+            raise ErroAluno(f"No {t}, o estado inicial tem {n} bits, na ordem Q0...Q{n - 1} (por exemplo "
+                            f"{'1' + '0' * (n - 1)}).")
         if "pulsos" in kv:
-            d["pulsos"] = int(kv["pulsos"])
+            d["pulsos"] = _inteiro(kv["pulsos"], "pulsos", "8", 1, 64)
         return d
     raise ErroAluno(f"Não conheço o tipo '{tipo}'. Use um de: {', '.join(TIPOS)}.")
 
@@ -427,8 +497,10 @@ def meu_registradores(tipo="SIPO", bits="4", dados="", ia=True, exemplos=None):
         return None
     try:
         d = _dados_meu(tipo, bits, dados)
+    except ErroAluno:
+        raise
     except ValueError as e:
-        raise ErroAluno(f"Não consegui ler os campos: {e}.") from None
+        raise ErroAluno(f"Não consegui ler os campos: {str(e).rstrip('.')}. Confira bits e dados.") from None
     P, R = painel_registradores(d, "✏️", "Seu problema", "os dados que você digitou",
                                 f"Li: {tipo} com {bits} flip-flops" + (f", dados {dados}." if dados else "."))
     P.objetivo = objetivo_padrao(R)

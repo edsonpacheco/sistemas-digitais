@@ -193,6 +193,12 @@ def meu_projeto(variaveis="", funcao="", irrelevantes="", nome_da_saida="", ia=T
         letras, nomes = traduzir_nomes(variaveis)
     except ValueError as e:
         raise ErroAluno(f"No campo variaveis, {e}.") from None
+    if nomes:   # nome que não está em variaveis (ex.: T9): avisar com o nome que o aluno digitou, não com a letra interna
+        import re as _re
+        soltos = [x for x in _re.findall(r"[A-Za-z]+\d+", str(funcao)) if x not in nomes.values()]
+        if soltos:
+            raise ErroAluno(f"No campo funcao, {soltos[0]} não está no campo variaveis "
+                            f"({' '.join(nomes.values())}).")
     funcao_l = traduzir_texto(funcao, nomes)
     with nomes_de_exibicao(nomes):
         d, como = ler_funcao("".join(letras), funcao_l, irrelevantes)
@@ -214,9 +220,10 @@ def conferir_projeto(atual, resposta):
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
     KS = atual["KS"]
-    qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
+    _cod = atual.get("exemplo", {}).get("codigo")
+    qual = f"item {_cod}" if _cod else "seu problema"
     if not str(resposta or "").strip():
-        caixa(f"Projete o item {qual} no papel, digite a sua expressão no campo minha_resposta (por exemplo: M'C) e "
+        caixa(f"Projete o {qual} no papel, digite a sua expressão no campo minha_resposta (por exemplo: M'C) e "
               f"aperte ▶. Os X podem valer qualquer coisa; o programa diz se está certa e se é mínima.",
               "info", "Como usar:")
         return None

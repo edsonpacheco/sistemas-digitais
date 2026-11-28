@@ -524,8 +524,9 @@ def conferir_bits(resposta, gabarito, rotulo: str = "o resultado", mostrar: bool
                f"Confira se faltou ou sobrou algum bit (zeros à esquerda contam quando o número de bits é fixo).")
     else:
         pos = ", ".join(f"peso 2^{k}" for k in dif[:6])
-        msg = (f"A sua resposta {r} e o correto ({rotulo}), {g}, diferem em {len(dif)} posição(ões): {pos}. "
-               f"Refaça o passo dessas colunas.")
+        msg = (f"A sua resposta {r} e o correto ({rotulo}), {g}, diferem em "
+               + ("1 posição" if len(dif) == 1 else f"{len(dif)} posições") + f": {pos}. "
+               + ("Refaça o passo dessa coluna." if len(dif) == 1 else "Refaça o passo dessas colunas."))
     if dica:
         msg += " " + dica
     c = veredito(False, msg, mostrar)
@@ -540,6 +541,11 @@ def conferir_bits(resposta, gabarito, rotulo: str = "o resultado", mostrar: bool
     return c
 
 
+def _virg(t) -> str:
+    """Número mostrado ao aluno: vírgula decimal, como nos slides."""
+    return str(t).replace(".", ",")
+
+
 def conferir_conversao(resposta, texto, base_origem: int, base_destino: int, casas: int = 8, mostrar: bool = True):
     """O aluno digita a conversão que fez; o notebook diz se está certa e, se não,
     em qual dígito (com o seu peso) ela difere, e reconhece erros clássicos."""
@@ -551,38 +557,39 @@ def conferir_conversao(resposta, texto, base_origem: int, base_destino: int, cas
     except ValueError as e:
         return veredito(False, f"Não consegui ler a sua resposta: {e}.", mostrar)
     if r == g:
-        return veredito(True, f"({texto})₍{base_origem}₎ = ({g})₍{base_destino}₎.", mostrar)
+        return veredito(True, f"({_virg(texto)})₍{base_origem}₎ = ({_virg(g)})₍{base_destino}₎.", mostrar)
     gi, _, gf = g.lstrip("-").partition(".")
     ri, _, rf = r.lstrip("-").partition(".")
     gi, ri = gi.lstrip("0") or "0", ri.lstrip("0") or "0"
     if (gi, gf) == (ri, rf.rstrip("0")):
-        return veredito(True, f"({texto})₍{base_origem}₎ = ({g})₍{base_destino}₎ (zeros nas pontas não mudam o valor).", mostrar)
+        return veredito(True, f"({_virg(texto)})₍{base_origem}₎ = ({_virg(g)})₍{base_destino}₎ (zeros nas pontas não "
+                              f"mudam o valor).", mostrar)
     msgs = []
     if ri == gi[::-1] and gi != ri:
         msgs.append("A parte inteira está ao contrário: os restos das divisões sucessivas são lidos de BAIXO "
-                    "para CIMA (o primeiro resto é o dígito de menor peso).")
+                    "para CIMA (o primeiro resto é o dígito de menor peso e fica na ponta direita).")
     else:
         n = max(len(ri), len(gi))
         a, b = ri.rjust(n, "0"), gi.rjust(n, "0")
         dif = [n - 1 - i for i in range(n) if a[i] != b[i]]
         if dif:
-            msgs.append("Parte inteira: difere no(s) dígito(s) de peso " +
-                        ", ".join(f"{base_destino}^{k}" for k in dif[:6]) + ".")
+            msgs.append("Parte inteira: difere " + ("no dígito" if len(dif) == 1 else "nos dígitos") + " de peso "
+                        + ", ".join(f"{base_destino}^{k}" for k in dif[:6]) + ".")
     if rf != gf:
         n = max(len(rf), len(gf))
         a, b = rf.ljust(n, "0"), gf.ljust(n, "0")
         dif = [-(i + 1) for i in range(n) if a[i] != b[i]]
         if dif:
-            msgs.append("Parte fracionária: difere no(s) dígito(s) de peso " +
+            msgs.append("Parte fracionária: difere " + ("no dígito" if len(dif) == 1 else "nos dígitos") + " de peso " +
                         ", ".join(f"{base_destino}^{k}" for k in dif[:6]) +
                         " (lembre: nas multiplicações sucessivas a leitura é de cima para baixo).")
     try:
         vr = para_decimal(r, base_destino).resultado
-        msgs.append(f"A sua resposta vale {_fmt_frac(vr)} em decimal; o número dado vale "
-                    f"{_fmt_frac(para_decimal(texto, base_origem).resultado)}.")
+        msgs.append(f"A sua resposta vale {_virg(_fmt_frac(vr))} em decimal; o número dado vale "
+                    f"{_virg(_fmt_frac(para_decimal(texto, base_origem).resultado))}.")
     except Exception:
         pass
-    c = veredito(False, f"A sua resposta {r} não confere; o correto é {g}. " + " ".join(msgs), mostrar)
+    c = veredito(False, f"A sua resposta {_virg(r)} não confere; o correto é {_virg(g)}. " + " ".join(msgs), mostrar)
     if mostrar:
         try:
             plt = _plt()

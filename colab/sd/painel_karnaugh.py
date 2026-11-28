@@ -18,6 +18,8 @@ from .painel import (passo_enunciado, Painel, apresentar, abrir, escolher, ler_f
 __all__ = ["resolver_karnaugh", "meu_karnaugh", "conferir_karnaugh", "painel_karnaugh", "CHAVES", "SECAO_CHAVE",
            "TEMA", "COTIDIANO", "CAMPOS_MEU", "campos_do_item", "objetivo_padrao"]
 
+from .cenario import nome_em_prosa as _np
+
 TEMA = "Mapa de Karnaugh: encontrar a expressão mais simples de uma função lógica"
 COTIDIANO = "interruptor, lâmpada, vizinhos de carteira"
 CHAVES = ["mapa", "tente", "primos", "essenciais", "cobertura", "leitura", "final", "irrelevantes", "outra_forma"]
@@ -110,7 +112,7 @@ def painel_karnaugh(R, codigo="", titulo="", origem="", contexto="", secao="", l
     f = formatar
     cores = {g.celulas: CORES_GRUPO[i % len(CORES_GRUPO)] for i, g in enumerate(R.primos)}
     cel = lambda g: "células " + ", ".join(map(str, sorted(g.celulas)))
-    dados = (f"entradas {', '.join(vs)}; a saída {R.saida} vale 1 nas linhas {_lista(R.mintermos) or '(nenhuma)'}"
+    dados = (f"entradas {', '.join(vs)}; a saída {_np(R.saida)} vale 1 nas linhas {_lista(R.mintermos) or '(nenhuma)'}"
              + (f"; linhas que nunca acontecem (X): {_lista(R.irrelevantes)}" if R.irrelevantes else "")
              + f". Vamos agrupar os {alvo}.")
     P = Painel(codigo, titulo, origem, contexto, dados, aviso)
@@ -134,9 +136,11 @@ def painel_karnaugh(R, codigo="", titulo="", origem="", contexto="", secao="", l
     voltas = [g for g in R.primos if _da_volta(g, vs)]
     P.passo("Encontrar os implicantes primos", _mapa(R, 2, cores), secao="4", chave="primos", alt=alt(2),
             detalhe=R.etapas[1].texto,
-            feito=f"Cada grupo de {alvo} cresceu até não caber mais. "
-                  + _pl(len(R.primos), "Sobrou **1** grupo máximo: é o **implicante primo**.",
-                        f"Sobraram **{len(R.primos)}** grupos máximos: são os **implicantes primos**."),
+            feito=f"Cada grupo de {alvo} cresceu até não dar mais. "
+                  + _pl(len(R.primos), "Sobrou **1** grupo que não cabe dentro de um grupo maior: é o **implicante "
+                                       "primo**.",
+                        f"Sobraram **{len(R.primos)}** grupos que não cabem dentro de um grupo maior: são os "
+                        f"**implicantes primos**."),
             marcas=[(cores[g.celulas], f(g.termo), cel(g), "") for g in R.primos],
             porque=f"Um grupo é um retângulo de 1, 2, 4, 8 ou 16 células só com {alvo}" + (" e X" if R.irrelevantes else "")
                    + ". Quanto maior o grupo, menos letras tem o termo.",
@@ -254,9 +258,9 @@ CAMPOS_MEU = [
 
 def objetivo_padrao(R):
     if R.forma == "SOP":
-        return (f"encontrar a expressão mais simples de {R.saida} como soma de produtos, agrupando os 1 no mapa de "
+        return (f"encontrar a expressão mais simples de {_np(R.saida)} como soma de produtos, agrupando os 1 no mapa de "
                 f"Karnaugh, e conferir que ela vale o mesmo que a tabela.")
-    return (f"encontrar a expressão mais simples de {R.saida} como produto de somas, agrupando os 0 no mapa de "
+    return (f"encontrar a expressão mais simples de {_np(R.saida)} como produto de somas, agrupando os 0 no mapa de "
             f"Karnaugh, e conferir que ela vale o mesmo que a tabela.")
 
 
@@ -328,11 +332,11 @@ def conferir_karnaugh(atual, resposta):
         return None
     R = atual["R"]
     ex = atual.get("exemplo", {})
-    qual = ex.get("codigo") or "o seu problema"
+    qual = f"item {ex['codigo']}" if ex.get("codigo") else "seu problema"
     if not str(resposta or "").strip():
-        caixa(f"Resolva o item {qual} no papel, digite a sua expressão no campo minha_resposta (por exemplo: "
+        caixa(f"Resolva o {qual} no papel, digite a sua expressão no campo minha_resposta (por exemplo: "
               f"A'B + C) e aperte ▶ nesta célula. O programa diz se está certa e, se não estiver, mostra onde.",
               "info", "Como usar:")
         return None
-    caixa(f"Conferindo a sua resposta para {qual} ({R.saida} com 1 nas linhas {_lista(R.mintermos)}).", "info")
+    caixa(f"Conferindo a sua resposta para o {qual} (a saída {R.saida} vale 1 nas linhas {_lista(R.mintermos)}).", "info")
     return conferir_mapa(resposta, R.variaveis, R.mintermos, R.irrelevantes, forma=R.forma)

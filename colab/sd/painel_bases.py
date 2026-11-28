@@ -83,7 +83,11 @@ def _ler(numero, de, para):
     try:
         t = normalizar(numero, de)
     except ValueError as e:
-        raise ErroAluno(str(e).capitalize() + ".") from None
+        m = str(e)
+        raise ErroAluno("No campo numero, " + m + ".") from None
+    if t.startswith("-"):
+        raise ErroAluno("Aqui o número não leva sinal: escreva só o valor (por exemplo, 45 em vez de -45). Os números "
+                        "negativos em binário são assunto do notebook nb02_aritmetica (complemento de 2).")
     bs = [b for b in bs if b != de] or bs
     return t, de, bs, para_decimal(t, de).resultado
 
@@ -93,8 +97,8 @@ def painel_bases(numero, de, para, codigo="", titulo="", origem="", contexto="",
                           desenhar_agrupamento, _fmt_frac)
     t, de, bs, valor = _ler(numero, de, para)
     resultados = {b: converter(t, de, b, casas).resultado for b in bs}
-    dados = (f"o número {_v(t)} na base {de} ({_nb(de)}); escrever na(s) base(s) "
-             + ", ".join(f"{b} ({_nb(b)})" for b in bs) + ".")
+    dados = (f"o número {_v(t)} na base {de} ({_nb(de)}); escrever " + _pl(len(bs), "na base ", "nas bases ")
+             + _lista([f"{b} ({_nb(b)})" for b in bs]) + ".")
     P = Painel(codigo, titulo, origem, contexto, dados)
     # 1. enunciado
     P.passo("O número e as bases", _fig_bits(t, de, f"({_v(t)}) na base {de}: cada caixinha tem um peso"),
@@ -247,7 +251,7 @@ def _tabela_secao(P):
 
 
 def objetivo_padrao(R):
-    return (f"escrever ({_v(R['t'])})₍{R['de']}₎ na(s) base(s) " + ", ".join(map(str, R["bs"]))
+    return (f"escrever ({_v(R['t'])})₍{R['de']}₎ " + _pl(len(R["bs"]), "na base ", "nas bases ") + _lista(R["bs"])
             + " e conferir voltando ao decimal.")
 
 
@@ -283,8 +287,10 @@ def meu_bases(numero="", de="10", para="", ia=True, exemplos=None):
         como_fazer_o_meu(CAMPOS_MEU, _exemplo_meu(exemplos),
                          motivo="Preencha pelo menos numero e para.")
         return None
+    t, de_, bs, _valor = _ler(numero, de, para)
     P, R = painel_bases(numero, de, para, "✏️", "Seu problema", "os dados que você digitou",
-                        f"Li {_v(str(numero).strip())} na base {de}; vou escrever na(s) base(s) {para}.")
+                        f"Li o campo numero como {_v(t)} na base {de_} ({_nb(de_)}); vou escrever "
+                        + _pl(len(bs), "na base ", "nas bases ") + _lista(bs) + ".")
     P.objetivo = objetivo_padrao(R)
     apresentar(P, 1, ia, TEMA, COTIDIANO)
     return {"R": R, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}
@@ -298,11 +304,12 @@ def conferir_bases(atual, resposta):
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
     R = atual["R"]
-    qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
+    _cod = atual.get("exemplo", {}).get("codigo")
+    qual = f"item {_cod}" if _cod else "seu problema"
     b = next((x for x in R["bs"] if x != 10), R["bs"][0])
     r = str(resposta or "").strip()
     if not r:
-        caixa(f"Faça a conversão do item {qual} no papel, digite o resultado na base {b} no campo minha_resposta "
+        caixa(f"Faça a conversão do {qual} no papel, digite o resultado na base {b} no campo minha_resposta "
               f"(por exemplo: 101101) e aperte ▶. Para outra base do item, escreva a base antes: "
               f"{R['bs'][-1]}: ... . O programa diz se está certa e, se não, qual dígito difere.", "info", "Como usar:")
         return None
@@ -312,5 +319,13 @@ def conferir_bases(atual, resposta):
             b = int(pre.strip())
         except ValueError:
             raise ErroAluno("Antes dos dois-pontos vai a base (ex.: 16: 2D,6).") from None
-    caixa(f"Conferindo a sua resposta para {qual}: ({_v(R['t'])})₍{R['de']}₎ na base {b}.", "info")
+    from .numeros import normalizar
+    try:
+        normalizar(r.strip(), b)
+    except ValueError as e:
+        outras = [x for x in R["bs"] if x != b]
+        raise ErroAluno(f"Li a sua resposta como um número na base {b}, mas {e}."
+                        + (f" Se ela é para a base {outras[0]}, escreva a base antes: {outras[0]}: {r.strip()}"
+                           if outras else "")) from None
+    caixa(f"Conferindo a sua resposta para o {qual}: ({_v(R['t'])})₍{R['de']}₎ na base {b}.", "info")
     return conferir_conversao(r.strip(), R["t"], R["de"], b)

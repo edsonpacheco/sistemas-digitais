@@ -17,6 +17,8 @@ __all__ = ["resolver_quine", "meu_quine", "conferir_quine", "painel_quine", "CHA
 
 TEMA = "Método de Quine-McCluskey: encontrar a expressão mais simples por tabelas, sem desenhar o mapa"
 COTIDIANO = "o jogo dos sete erros, linhas de ônibus que passam pelo mesmo ponto, uma lista de chamada"
+from .cenario import nome_em_prosa as _np
+
 CHAVES = ["grupos", "tente", "combinar", "primos", "cobertura", "escolha", "final"]
 SECAO_CHAVE = {3: "grupos", 4: "combinar", 5: "primos", 6: "cobertura", 7: "escolha", 8: "final", 9: "grupos",
                10: "final", 11: "combinar"}
@@ -65,7 +67,7 @@ def _cobertura_html(Q, escolhidos=None):
         for m in ms:
             if cubo_cobre(c, m):
                 unico = sum(cubo_cobre(o, m) for o in Q.primos) == 1
-                cel.append("<b style=\"color:#b35c00\">⊗</b>" if unico else "X")
+                cel.append("<b style=\"color:#b35c00\">⊗</b>" if unico else "×")
             else:
                 cel.append("")
         tag = ""
@@ -76,7 +78,7 @@ def _cobertura_html(Q, escolhidos=None):
         linhas.append([f"<code>{c}</code>", formatar(Q.termo(c)), tag] + cel)
     return tabela_html(["primo", "termo", ""] + [str(m) for m in ms], linhas, dest,
                        "Linhas: os implicantes primos. Colunas: os mintermos (os irrelevantes não entram). "
-                       "⊗: só este primo cobre a coluna.")
+                       "×: o primo cobre o mintermo. ⊗: só este primo cobre a coluna.")
 
 
 def _mapa_primos(Q, cubos, cores, titulo=""):
@@ -91,7 +93,7 @@ def _mapa_primos(Q, cubos, cores, titulo=""):
 
 
 def objetivo_padrao(Q):
-    return (f"encontrar a expressão mais simples de {Q.saida} pelas tabelas de Quine-McCluskey (sem desenhar o mapa) "
+    return (f"encontrar a expressão mais simples de {_np(Q.saida)} pelas tabelas de Quine-McCluskey (sem desenhar o mapa) "
             f"e conferir que ela vale o mesmo que a tabela-verdade.")
 
 
@@ -106,7 +108,7 @@ def painel_quine(Q, codigo="", titulo="", origem="", contexto="", lista=False):
     f = formatar
     vs = Q.variaveis
     cores = {c: CORES_GRUPO[i % len(CORES_GRUPO)] for i, c in enumerate(Q.primos)}
-    dados = (f"entradas {', '.join(vs)}; a saída {Q.saida} vale 1 nas linhas {_lista(Q.mintermos) or '(nenhuma)'}"
+    dados = (f"entradas {', '.join(vs)}; a saída {_np(Q.saida)} vale 1 nas linhas {_lista(Q.mintermos) or '(nenhuma)'}"
              + (f"; linhas que nunca acontecem (X): {_lista(Q.irrelevantes)}" if Q.irrelevantes else "") + ".")
     P = Painel(codigo, titulo, origem, contexto, dados)
     P.rodape_extra = "Cada primo tem a mesma cor no mapa e nos quadros."
@@ -141,22 +143,23 @@ def painel_quine(Q, codigo="", titulo="", origem="", contexto="", lista=False):
                       f"Sobraram **{len(Q.primos)}** implicantes primos (os termos sem ✓)."),
             marcas=[(cores[c], f(Q.termo(c)), f"código {c}", "") for c in Q.primos],
             porque="Um implicante primo não pode crescer mais: combiná-lo com outro termo mudaria a função.",
-            repare=("No mapa ao lado, cada primo é um grupo máximo: são os mesmos grupos do mapa de Karnaugh."
+            repare=("No mapa, cada primo é um grupo que não cabe dentro de um grupo maior: são os mesmos grupos do mapa de Karnaugh."
                     if mapa is not None else "Com 6 variáveis o mapa não cabe; as tabelas dão o mesmo resultado."),
             alt="Mapa de Karnaugh com os implicantes primos")
     if Q.essenciais:
         feito = (_pl(len(Q.essenciais), "**1** primo é **essencial**: ", f"**{len(Q.essenciais)}** primos são "
                  "**essenciais**: ") + _lista([f(Q.termo(c)) for c in Q.essenciais]) + ".")
-        rep = "; ".join(f"a coluna {Q.motivo_essencial[c]} só tem X na linha de {f(Q.termo(c))}" for c in Q.essenciais)
+        rep = "; ".join(f"a coluna {Q.motivo_essencial[c]} só tem × na linha de {f(Q.termo(c))}" for c in Q.essenciais)
         rep = rep[0].upper() + rep[1:] + "."
     else:
-        feito = "**Nenhum** primo é essencial: toda coluna tem dois X ou mais."
+        feito = "**Nenhum** primo é essencial: toda coluna tem dois × ou mais."
         rep = "Quando isso acontece, a escolha toda fica para o próximo passo."
     P.passo("Tabela de cobertura e essenciais", _cobertura_html(Q), chave="cobertura", secao="6",
             feito=feito, repare=rep,
             marcas=[(cores[c], f(Q.termo(c)), "só ele cobre a coluna " + str(Q.motivo_essencial[c]), "essencial")
                     for c in Q.essenciais],
-            porque="Uma coluna com um X só (⊗) só é coberta por aquele primo: ele é **essencial** e entra com certeza.",
+            porque="O × marca que o primo da linha cobre o mintermo da coluna. Uma coluna com um × só (⊗) só é "
+                   "coberta por aquele primo: ele é **essencial** e entra com certeza.",
             alt="Tabela de cobertura com os essenciais marcados")
     resto = [c for c in Q.escolhidos if c not in Q.essenciais]
     from .quine import cubo_cobre
@@ -259,9 +262,10 @@ def conferir_quine(atual, resposta):
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
     Q = atual["Q"]
-    qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
+    _cod = atual.get("exemplo", {}).get("codigo")
+    qual = f"item {_cod}" if _cod else "seu problema"
     if not str(resposta or "").strip():
-        caixa(f"Resolva o item {qual} no papel, digite a sua expressão no campo minha_resposta (por exemplo: "
+        caixa(f"Resolva o {qual} no papel, digite a sua expressão no campo minha_resposta (por exemplo: "
               f"A'B + C) e aperte ▶. O programa diz se está certa, se é mínima e, se não estiver, onde difere.",
               "info", "Como usar:")
         return None

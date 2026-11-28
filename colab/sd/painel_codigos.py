@@ -279,15 +279,20 @@ def _ascii(P, v, lista):
                                    {i: "repare" for i, l in enumerate(r.tabela) if l[1] > 127}),
             feito="Cada caractere virou um número: " + ", ".join(f"{l[0]} = {l[1]}" for l in r.tabela) + ".",
             porque="O **ASCII** dá um número de 0 a 127 a cada letra, dígito e sinal: cabe em 7 bits.",
-            repare="'A' é 65 e 'a' é 97: diferem no bit de peso 32.")
+            repare=(f"{_lista(nao)} {_pl(len(nao), 'tem', 'têm')} número acima de 127 (em laranja): não "
+                    f"{_pl(len(nao), 'está', 'estão')} no ASCII; o número é o do Unicode." if nao else
+                    "'A' é 65 e 'a' é 97: diferem no bit de peso 32."))
     nb = len(t.encode("utf-8"))
     P.passo("Os bytes do UTF-8", None, chave="utf8", secao="5",
             corpo_html=tabela_html(["caractere", "UTF-8 (hex)", "UTF-8 (bits)"], [[l[0], l[4], l[5]] for l in r.tabela],
                                    {i: "repare" for i, l in enumerate(r.tabela) if l[1] > 127}),
-            feito=f"Em **UTF-8**, '{t}' ocupa {nb} bytes" + (f"; {_lista(nao)} ocupa(m) mais de um." if nao else "."),
+            feito=f"Em **UTF-8**, '{t}' ocupa {nb} {_pl(nb, 'byte', 'bytes')}"
+                  + (f"; {_lista(nao)} {_pl(len(nao), 'ocupa', 'ocupam')} mais de um." if nao else "."),
             porque="O **Unicode** numera todos os alfabetos; o UTF-8 guarda os caracteres ASCII em 1 byte e os outros "
                    "em 2 a 4.",
-            repare=f"{len(t)} caracteres e {nb} bytes.")
+            repare=(f"{_pl(len(t), '1 caractere', f'{len(t)} caracteres')} e {_pl(nb, '1 byte', f'{nb} bytes')}: "
+                    + ("os caracteres que não estão no ASCII (letras com acento, ç) gastam mais de 1 byte." if nb > len(t) else
+                       "sem acento, cada caractere cabe em 1 byte.")))
     hexs = " ".join(l[4] for l in r.tabela)
     P.passo("O texto em bytes", None, chave="final", secao="5", resultado=f"'{t}' = {hexs}",
             feito=f"Em hexadecimal: {hexs}.", porque="Cada byte é escrito com 2 dígitos hexadecimais.",
@@ -323,6 +328,9 @@ def _paridade(P, v, lista, tipo="par", verificar=False):
         return {"codigo": f"paridade_{tipo}", "valor": s, "resultado": pt.resultado.replace(" ", ""), "texto": True}
     w = limpar(s)
     cab = lambda m: ["P"] + [f"d{m - 2 - j}" for j in range(m - 1)]
+    if len(w) < 2:
+        raise ErroAluno("Escreva uma palavra com pelo menos 2 bits (por exemplo, 1000011): com um bit só não há o que "
+                        "contar.")
     if verificar:
         r = verificar_paridade(w, tipo)
         P.passo("A palavra recebida", _g([list(w)], cab(len(w)), f"recebido: {w}"), chave="recebido", secao="6",
@@ -371,15 +379,20 @@ def _paridade(P, v, lista, tipo="par", verificar=False):
 def _hamming(P, v, lista, erro=0, corrigir=False):
     from .codigos import hamming74_codificar, hamming74_decodificar
     from .aritmetica import limpar
-    w = limpar(v)
+    try:
+        w = limpar(v)
+    except ValueError:
+        raise ErroAluno("Para o Hamming(7,4), escreva só bits (0 e 1): 4 bits de dados para codificar (ex.: 1011) ou "
+                        "os 7 bits que chegaram para corrigir (ex.: 0110111).") from None
     cab = ["p1", "p2", "d1", "p4", "d2", "d3", "d4"]
     if corrigir:
         if len(w) != 7:
-            raise ErroAluno("Para corrigir, escreva a palavra de 7 bits que chegou.")
+            raise ErroAluno(f"Para corrigir, escreva a palavra de 7 bits que chegou (vieram {len(w)}).")
         rec = w
     else:
         if len(w) != 4:
-            raise ErroAluno("Hamming(7,4) codifica exatamente 4 bits de dados.")
+            raise ErroAluno(f"O Hamming(7,4) codifica exatamente 4 bits de dados (vieram {len(w)}). Para corrigir uma "
+                            f"palavra de 7 bits que chegou, escolha hamming_corrigir no campo codigo.")
         c = hamming74_codificar(w).resultado
         P.passo("Os dados nas posições 3, 5, 6 e 7", _g([["", "", w[0], "", w[1], w[2], w[3]]], cab, f"dados {w}",
                                                          destaque=[(0, 0), (0, 1), (0, 3)]),
@@ -413,9 +426,12 @@ def _hamming(P, v, lista, erro=0, corrigir=False):
     P.passo("Corrigir e tirar os dados", _g([list(rec), list(d.extra["corrigida"])], cab, "recebido e corrigido",
                                             destaque=[(1, s - 1)] if s else []), chave="corrigir", secao="7",
             resultado=f"dados = {d.resultado}" + (f" (bit {s} corrigido)" if s else ""),
-            feito=(f"Desviramos o bit {s}: {d.extra['corrigida']}; os dados (posições 3, 5, 6, 7) são {d.resultado}."
+            feito=(f"Invertemos o bit da posição {s}: {d.extra['corrigida']}; os dados (posições 3, 5, 6, 7) são "
+                   f"{d.resultado}."
                    if s else f"Os dados (posições 3, 5, 6, 7) são {d.resultado}."),
-            porque="Basta inverter o bit que a síndrome aponta.",
+            porque=("Só existem 0 e 1: se o bit apontado pela síndrome está errado, o certo é o contrário dele. "
+                    "Inverter esse bit desfaz a troca." if s else
+                    "Com a síndrome 0 não há o que corrigir: os dados são os bits das posições 3, 5, 6 e 7."),
             repare="Com 3 bits a mais, o receptor corrige um erro sozinho, sem pedir de novo.")
     return {"codigo": "hamming_corrigir" if corrigir else "hamming74", "valor": w,
             "resultado": d.resultado if corrigir else rec if not erro else hamming74_codificar(w).resultado}
@@ -500,28 +516,45 @@ def conferir_codigos(atual, resposta):
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
     R = atual["R"]
-    qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
+    _cod = atual.get("exemplo", {}).get("codigo")
+    qual = f"item {_cod}" if _cod else "seu problema"
     r = str(resposta or "").strip().upper().replace(" ", "")
     if not r:
         ex = {"bcd": "0011 0101 1001", "bcd_ler": "748 (ou «não», se a palavra não for BCD)",
               "bcd_soma": "1000 0101", "excesso3": "0101 1010", "gray": "1011", "gray_volta": "1101",
-              "ascii": "41 6E 61 (em hexadecimal)", "hamming74": "0110011", "hamming_corrigir": "1011"}.get(
+              "ascii": "41 6E 61 (em hexadecimal)", "hamming74": "0110011", "hamming_corrigir": "1011",
+              "verificar_par": "«sem erro» ou «erro»", "verificar_impar": "«sem erro» ou «erro»"}.get(
             R["codigo"], "o bit P (0 ou 1) ou a palavra enviada")
-        caixa(f"Faça a codificação do item {qual} no papel, digite no campo minha_resposta (por exemplo: {ex}) e "
+        caixa(f"Faça a codificação do {qual} no papel, digite no campo minha_resposta (por exemplo: {ex}) e "
               f"aperte ▶.", "info", "Como usar:")
         return None
-    caixa(f"Conferindo a sua resposta para {qual}.", "info")
+    caixa(f"Conferindo a sua resposta para o {qual}.", "info")
     g = str(R["resultado"]).upper()
     if R["codigo"] == "bcd_ler":
         if not R["valido"]:
             ok = r in ("NAO", "NÃO", "INVALIDO", "INVÁLIDO", "NAOEBCD", "NÃOÉBCD")
             return veredito(ok, "Esta palavra não é BCD: tem grupo de 1010 a 1111." if ok else
                             f"Não: {R['valor']} tem grupo acima de 1001, então não é BCD (responda «não»).")
-        return conferir_bits(r.lstrip("0") or "0", g, "o número em decimal")
+        dado = r.lstrip("0") or "0"
+        if not dado.isdigit():
+            return veredito(False, f"A resposta deste item é um número decimal (ou «não», se a palavra não for BCD); "
+                                   f"li «{resposta}».")
+        return veredito(dado == g, f"{R['valor']} em BCD é o número {g}." if dado == g else
+                        f"{dado} não confere. Separe {R['valor']} em grupos de 4 bits e leia cada grupo como um "
+                        f"dígito (pesos 8, 4, 2, 1); não leia a palavra inteira como um binário só.")
     if R["codigo"].startswith("paridade") and len(r) == 1 and not R.get("texto"):
         return veredito(r == g[0], f"O bit de paridade é {g[0]}." + ("" if r == g[0] else " Conte os 1 da palavra e "
                                                                        "complete para a paridade combinada."))
     if R["codigo"].startswith("verificar"):
-        ok = r in ("OK", "SEMERRO", "CERTO", "1")
-        return veredito(ok == R["ok"], "A palavra chegou " + ("sem erro detectado." if R["ok"] else "com erro."))
+        if r in ("OK", "SEMERRO", "CERTO", "1"):
+            ok = True
+        elif r in ("ERRO", "COMERRO", "ERRADO", "0"):
+            ok = False
+        else:
+            caixa("Responda «sem erro» ou «erro»: a palavra que chegou bate ou não com a paridade combinada?", "aviso",
+                  "Como usar:")
+            return None
+        return veredito(ok == R["ok"], "A palavra chegou " + ("sem erro detectado: a contagem de 1 bate com a "
+                        "paridade combinada." if R["ok"] else "com erro: a contagem de 1 não bate com a paridade "
+                        "combinada."))
     return conferir_bits(r, g, "a codificação")

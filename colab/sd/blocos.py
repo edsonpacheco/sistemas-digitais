@@ -235,7 +235,7 @@ def mux_gerador(mintermos, n_vars: int, nomes=None, irrelevantes=(), metodo: str
         passos.append(_passo(f"Ligar {', '.join(nomes)} na seleção de um mux {2 ** n_vars}→1",
                              f"f = Σm({', '.join(map(str, sorted(m)))})",
                              "I_i = 1 nos mintermos, 0 nos demais",
-                             "Cada combinação das variáveis seleciona uma entrada I_i; basta ligar nela o "
+                             "Cada combinação das variáveis seleciona uma entrada I_i; ligue nela o "
                              "valor que a tabela-verdade pede para aquela linha (1 = Vcc, 0 = terra)."))
         sel_vars, residuo = nomes, None
     else:

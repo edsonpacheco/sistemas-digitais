@@ -31,6 +31,11 @@ from .expr import (termo, termo_soma, Or, And, Const, formatar, _lista_vars, com
 from .desenho import layout_mapa, celula_do_mintermo, mapa_karnaugh, exibir, CORES
 from .explica import explicar, mostrar_md
 
+
+def _n(n, um, varios):
+    """'1 célula' / '4 células': o número com a palavra no singular ou no plural."""
+    return f"{n} {um if n == 1 else varios}"
+
 __all__ = ["karnaugh", "minimizar", "grupos_do_mapa", "conferir_mapa", "Grupo", "ResultadoKarnaugh", "Etapa"]
 
 
@@ -241,14 +246,14 @@ class ResultadoKarnaugh:
         alvo_txt = "os 1" if sop else "os 0"
         t = (f"Um **grupo** é um retângulo de 1, 2, 4, 8 (ou 16) células, só com {alvo_txt} e X, que pode dar a volta "
              f"pelas bordas. Um **implicante primo** é um grupo que não cabe dentro de nenhum grupo maior. "
-             f"Este mapa tem {len(self.primos)} implicante(s) primo(s):\n\n" +
-             "\n".join(f"- {formatar(g.termo)}: {g.tamanho} célula(s), {{{', '.join(map(str, sorted(g.celulas)))}}}"
+             f"Este mapa tem {_n(len(self.primos), 'implicante primo', 'implicantes primos')}:\n\n" +
+             "\n".join(f"- {formatar(g.termo)}: {_n(g.tamanho, 'célula', 'células')}, {{{', '.join(map(str, sorted(g.celulas)))}}}"
                        for g in self.primos))
         if self.irrelevantes:
             t += "\n\nOs X entram num grupo só quando o deixam maior; um grupo só de X não serve para nada."
         passos = [{"acao": f"Grupo máximo {formatar(g.termo)}", "antes": f"células {sorted(g.celulas)}",
                    "depois": formatar(g.termo),
-                   "porque": f"retângulo de {g.tamanho} célula(s) que não cresce mais sem pegar um "
+                   "porque": f"retângulo de {_n(g.tamanho, 'célula', 'células')} que não cresce mais sem pegar um "
                              f"{'0' if sop else '1'}"} for g in self.primos]
         E.append(Etapa(2, "Encontrar os implicantes primos", t, passos, grupos=self.primos,
                        aula="Aula 10 · agrupamentos e implicantes primos"))
@@ -257,8 +262,10 @@ class ResultadoKarnaugh:
             linhas = []
             for g in self.essenciais:
                 ms = self.motivo_essencial[g]
-                linhas.append(f"- {formatar(g.termo)} é essencial: a(s) célula(s) {', '.join(map(str, ms))} só "
-                              f"está(ão) neste grupo (marcadas com círculo).")
+                linhas.append(f"- {formatar(g.termo)} é essencial: "
+                              + (f"a célula {ms[0]} só está" if len(ms) == 1 else
+                                 f"as células {', '.join(map(str, ms))} só estão")
+                              + " neste grupo (marcadas com círculo).")
             t = ("Um primo é **essencial** quando cobre alguma célula que nenhum outro primo cobre: sem ele, essa "
                  "célula ficaria de fora. Os essenciais entram com certeza.\n\n" + "\n".join(linhas))
             nao = [g for g in self.primos if g not in self.essenciais]
@@ -269,9 +276,12 @@ class ResultadoKarnaugh:
             t = ("Um primo é **essencial** quando cobre alguma célula que nenhum outro primo cobre. Aqui **nenhum** "
                  "primo é essencial: toda célula está em pelo menos dois primos (é um mapa \"cíclico\"). "
                  "A escolha toda fica para a próxima etapa.")
-        passos = [{"acao": f"{formatar(g.termo)} é essencial", "antes": f"célula(s) {self.motivo_essencial[g]}",
+        passos = [{"acao": f"{formatar(g.termo)} é essencial",
+                   "antes": ("célula " if len(self.motivo_essencial[g]) == 1 else "células ")
+                            + ", ".join(map(str, self.motivo_essencial[g])),
                    "depois": f"{formatar(g.termo)} entra",
-                   "porque": "é o único grupo que cobre essa(s) célula(s)"} for g in self.essenciais]
+                   "porque": "é o único grupo que cobre " + ("essa célula" if len(self.motivo_essencial[g]) == 1
+                                                             else "essas células")} for g in self.essenciais]
         if not passos:
             passos = [{"acao": "Nenhum essencial", "antes": "", "depois": "",
                        "porque": "toda célula do alvo está em dois ou mais primos"}]
@@ -285,7 +295,9 @@ class ResultadoKarnaugh:
             passos = [{"acao": "Conferir a cobertura", "antes": "", "depois": "tudo coberto pelos essenciais",
                        "porque": "nenhuma célula do alvo ficou de fora"}]
         else:
-            t = (f"Depois dos essenciais ainda falta(m) a(s) célula(s) {', '.join(map(str, self.faltando))}. "
+            t = ("Depois dos essenciais ainda " + (f"falta a célula {self.faltando[0]}" if len(self.faltando) == 1
+                                                    else f"faltam as células {', '.join(map(str, self.faltando))}")
+                 + ". "
                  f"Candidatos (primos não essenciais que cobrem alguma delas): "
                  f"{', '.join(formatar(g.termo) for g in self.candidatos)}. "
                  f"Escolhemos o menor conjunto (menos grupos; no empate, grupos maiores = menos literais): "
@@ -311,8 +323,8 @@ class ResultadoKarnaugh:
                        aula="Aula 10 · do grupo ao termo"))
         # 6. final
         n = len(vs)
-        t = (f"**{self.saida}({', '.join(vs)}) = {formatar(self.expressao)}**  ({self.custo[0]} termo(s), {self.custo[1]} "
-             f"literal(is)). Conferida por tabela-verdade: vale o mesmo que a função dada nas {self.linhas_conferidas} "
+        t = (f"**{self.saida}({', '.join(vs)}) = {formatar(self.expressao)}**  ({_n(self.custo[0], 'termo', 'termos')}, "
+             f"{_n(self.custo[1], 'literal', 'literais')}). Conferida por tabela-verdade: vale o mesmo que a função dada nas {self.linhas_conferidas} "
              f"linhas especificadas" + (f" (nas {len(self.irrelevantes)} irrelevantes ela vale o que for mais simples)."
                                         if self.irrelevantes else f" (todas as {1 << n})."))
         passos = [{"acao": "Somar os termos" if sop else "Multiplicar as somas", "antes": "",
@@ -407,8 +419,10 @@ def conferir_mapa(resposta, variaveis=None, mintermos=None, irrelevantes=(), for
         grupos_aluno.append((t, g))
         if g.celulas not in validos:
             ruins = sorted(m for m in g.celulas if m not in set(res.alvo) | set(dc))
-            problemas.append(f"o termo {formatar(t)} cobre a(s) célula(s) {ruins}, que vale(m) "
-                             f"{'0' if sop else '1'}: esse grupo não pode existir")
+            problemas.append(f"o termo {formatar(t)} cobre "
+                             + (f"a célula {ruins[0]}, que vale" if len(ruins) == 1 else
+                                f"as células {', '.join(map(str, ruins))}, que valem")
+                             + f" {'0' if sop else '1'}: esse grupo não pode existir")
         elif not any(g.celulas == p.celulas for p in res.primos):
             maior = [p for p in res.primos if g.celulas < p.celulas]
             problemas.append(f"o grupo de {formatar(t)} não é máximo: cabe dentro de {formatar(maior[0].termo)} "
@@ -416,21 +430,24 @@ def conferir_mapa(resposta, variaveis=None, mintermos=None, irrelevantes=(), for
     if base.certo:
         faltam_ess = [g for g in res.essenciais if all(g.celulas != ga.celulas for _, ga in grupos_aluno)]
         if len(termos) > res.custo[0]:
-            problemas.append(f"há grupos demais: a cobertura mínima usa {res.custo[0]} grupo(s), você usou {len(termos)}")
+            problemas.append(f"há grupos demais: a cobertura mínima usa {_n(res.custo[0], 'grupo', 'grupos')}, você usou {len(termos)}")
         for g in faltam_ess:
             problemas.append(f"faltou o essencial {formatar(g.termo)} (a célula {res.motivo_essencial[g][0]} só cabe nele)")
     else:
         cobertas = set().union(*[g.celulas for _, g in grupos_aluno]) if grupos_aluno else set()
         descobertas = [m for m in res.alvo if m not in cobertas]
         if descobertas:
-            problemas.append(f"ficaram sem grupo a(s) célula(s) {descobertas}")
+            problemas.append((f"ficou sem grupo a célula {descobertas[0]}" if len(descobertas) == 1 else
+                              f"ficaram sem grupo as células {', '.join(map(str, descobertas))}"))
     from .explica import mostrar_html
     certo = base.certo and not problemas
     msg = base.mensagem
     if problemas:
-        msg += " Grupo a grupo: " + "; ".join(problemas) + "."
+        msg += ((" A função está certa, mas esta ainda não é a expressão mais simples. Grupo a grupo: "
+                 if base.certo else " Grupo a grupo: ") + "; ".join(problemas) + ".")
     elif certo:
-        msg += f" E é mínima: {res.custo[0]} grupo(s), {res.custo[1]} literal(is), como a do programa."
+        msg += (f" E é mínima: {_n(res.custo[0], 'grupo', 'grupos')}, {_n(res.custo[1], 'literal', 'literais')}, "
+                f"como a do programa.")
     c = Conferencia(certo, msg, base.linhas_erradas)
     if mostrar:
         cor = "#0a7a2f" if certo else "#b00020"

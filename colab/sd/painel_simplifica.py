@@ -171,9 +171,10 @@ def conferir_simplifica(atual, resposta):
         caixa("Primeiro escolha um item na caixa da célula «Resolução passo a passo» (ou resolva o seu problema na "
               "célula ✏️) e aperte ▶; depois confira aqui.", "info", "Como usar:")
         return None
-    qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
+    _cod = atual.get("exemplo", {}).get("codigo")
+    qual = f"item {_cod}" if _cod else "seu problema"
     if not str(resposta or "").strip():
-        caixa(f"Simplifique o item {qual} no papel, digite o resultado no campo minha_resposta (por exemplo: A + B) e "
+        caixa(f"Simplifique o {qual} no papel, digite o resultado no campo minha_resposta (por exemplo: A + B) e "
               f"aperte ▶. O programa diz se é a mesma função, se ainda dá para simplificar e, se errar, em que linha "
               f"da tabela.", "info", "Como usar:")
         return None

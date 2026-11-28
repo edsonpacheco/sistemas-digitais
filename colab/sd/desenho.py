@@ -540,6 +540,7 @@ def figura_passo(titulo, antes, marcas_antes, depois, marcas_depois, nota="", ci
                         fontsize=12, transform=ax.transAxes)
             else:
                 circuito_em(ax, e, saida=nome_saida(sorted(set(_vars_de(antes)) | set(_vars_de(depois)))))
-            ax.set_title(f"circuito {nome}: {p['total']} porta(s), {_lit(e)} literal(is)", fontsize=11,
+            ax.set_title(f"circuito {nome}: {p['total']} {'porta' if p['total'] == 1 else 'portas'}, {_lit(e)} "
+                         f"{'literal' if _lit(e) == 1 else 'literais'}", fontsize=11,
                          color=CORES["mudou"] if nome == "depois" and pd["total"] < pa["total"] else "#444")
     return fig

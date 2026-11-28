@@ -3,7 +3,7 @@
     resolver_maquinas(exemplos, item, ia=True) -> ATUAL
     meu_maquinas(o_que, padrao, sobreposicao, entrada, ia=True, exemplos=None) -> ATUAL | None
     explorar_maquinas(ATUAL, simular_com, comecar_em)   a máquina do item atual com a SUA entrada e/ou outro estado inicial
-    conferir_maquinas(ATUAL, resposta)    "D0 = X" (equação), "4, 7" (pulsos com Z = 1) ou "S1, S2, S0" (estados)
+    conferir_maquinas(ATUAL, resposta)    "D0 = X" (equação), "4, 7" (bordas com Z = 1) ou "S1, S2, S0" (estados)
     CHAVES, SECAO_CHAVE, CAMPOS_MEU, TEMA, COTIDIANO
 O painel segue o roteiro de projeto da aula 23 (1. diagrama, 2. tabela de estados, 3. codificação, 4. mapas e
 equações, 5. circuito, 6. simular); a simulação é um passo só, com a trajetória inteira. Três tipos de item: detector
@@ -18,7 +18,8 @@ from .painel import (Painel, apresentar, abrir, escolher, eh_lista, rotulo_sem_c
                      _lista, _pl)
 from .cenario import ErroAluno
 
-__all__ = ["resolver_maquinas", "meu_maquinas", "explorar_maquinas", "conferir_maquinas", "painel_maquinas", "CHAVES",
+__all__ = ["resolver_maquinas", "meu_maquinas", "explorar_maquinas", "conferir_maquinas", "painel_maquinas",
+           "ver_erro_sobreposicao", "CHAVES",
            "SECAO_CHAVE", "CAMPOS_MEU", "TEMA", "COTIDIANO"]
 
 TEMA = "Máquinas de estados: um circuito que lembra em que ponto da tarefa está"
@@ -41,6 +42,17 @@ CAMPOS_MEU = [
                        "t = 2, 6, 10, ...), e não um valor por borda"),
 ]
 MODOS = {"binária": "binaria", "binaria": "binaria", "gray": "gray", "one-hot": "one-hot", "onehot": "one-hot"}
+
+
+NOTA_EXEMPLO = "o detector de 1011, para copiar"
+
+
+def _so_bits(valor, campo, exemplo):
+    """Os bits de um campo da célula ✏️, sem espaços nem vírgulas; erro em português se houver outro caractere."""
+    t = re.sub(r"[\s,]", "", str(valor or ""))
+    if not t or set(t) - {"0", "1"}:
+        raise ErroAluno(f"No campo {campo}, use só 0 e 1 (por exemplo {exemplo}); veio '{valor}'.")
+    return t
 
 
 def _mapa(vs, m, x, nome):
@@ -113,6 +125,53 @@ def _avisos(R, sim):
     return [o["t"] + 1 for o in sim if o["z"] == 1]
 
 
+def _frase_avisos(R, uns):
+    """'Z = 1 depois das bordas 4, 7 e 10' (Moore) ou 'Z = 1 nas bordas 3 e 5' (Mealy): a contagem da aula."""
+    if not uns:
+        return "Z não vale 1 em nenhuma borda"
+    if R["M"].tipo == "moore":
+        return ("Z = 1 depois da borda " if len(uns) == 1 else "Z = 1 depois das bordas ") + _lista(uns)
+    return ("Z = 1 na borda " if len(uns) == 1 else "Z = 1 nas bordas ") + _lista(uns)
+
+
+def erro_sobreposicao(padrao, entrada, tipo="moore"):
+    """As linhas da tabela do slide "As setas de volta: onde se erra": borda, X, Z certo e Z com tudo para S0."""
+    from .sequencial import detector_sequencia, detector_ingenuo
+    certa, _ = detector_sequencia(padrao, tipo, True)
+    ing = detector_ingenuo(padrao, tipo)
+    R = {"M": certa}
+    zc, zi = set(_avisos(R, certa.simular(entrada))), set(_avisos({"M": ing}, ing.simular(entrada)))
+    return sorted(zc), sorted(zi)
+
+
+def ver_erro_sobreposicao():
+    """A célula "Veja o erro comum acontecer": o detector certo contra o que manda todo bit que não avança para S0,
+    primeiro com os números do slide da aula 24 (101) e depois com o 1011."""
+    from .explica import mostrar_html
+    casos = [("101", "1010110100101", "moore", "o detector de 101 do slide «As setas de volta: onde se erra»"),
+             ("1011", "101011", "mealy", "o detector de 1011 (Mealy)")]
+    html, texto = [], []
+    for pad, ent, tipo, nome in casos:
+        zc, zi = erro_sobreposicao(pad, ent, tipo)
+        perdidas = [b for b in zc if b not in zi]
+        n = len(ent)
+        lin = [["X"] + list(ent),
+               ["Z certo"] + [int(b in zc) for b in range(1, n + 1)],
+               ["Z com tudo para S0 (a «ingênua»)"]
+               + [("perdeu" if b in perdidas else int(b in zi)) for b in range(1, n + 1)]]
+        frase = (f"A máquina errada perde {_pl(len(perdidas), 'a ocorrência da borda', 'as ocorrências das bordas')} "
+                 f"{_lista(perdidas)}." if perdidas else "Nesta entrada as duas dão o mesmo Z.")
+        html.append(f"<p><b>{nome[0].upper() + nome[1:]}</b>, entrada {ent}. {frase}</p>"
+                    + tabela_html(["borda"] + [str(b) for b in range(1, n + 1)], lin, {2: "repare"}))
+        texto.append(f"{nome}, entrada {ent}: bordas com Z = 1 na máquina certa: {_lista(zc)}; na que manda tudo "
+                     f"para S0 (a «ingênua»): {_lista(zi) or 'nenhuma'}. {frase}")
+    html.append("<p>Por quê: um bit que não avança pode deixar um pedaço útil. A pergunta certa é: qual é o maior "
+                "final do que já chegou que ainda é começo do padrão?</p>")
+    mostrar_html("<div style=\"font:15px/1.45 system-ui,Arial,sans-serif;color:#1b1b1b;background:#fff;"
+                 "padding:6px 10px;max-width:1000px\">" + "".join(html) + "</div>", "\n".join(texto))
+    return None
+
+
 def _sim(R):
     M, ent = R["M"], R["entrada"]
     return M.simular(ent, None if ent else 2 * len(M.estados))
@@ -144,24 +203,24 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
             fig = diagrama_tempo({"CLK": clk, "B": d["B"]}, eds, "a entrada B; em cada borda vale o valor de antes").figure
             ext = f" Na escala da aula ({d.get('unidade', '1 caractere = 1/4 do período')}), os bits lidos nas bordas são {R['entrada']}."
         else:
-            fig = diagrama_tempo({"X": R["entrada"]}, None, "os bits que chegam pelo fio, um por pulso").figure
+            fig = diagrama_tempo({"X": R["entrada"]}, None, "os bits que chegam pelo fio, um por borda do clock").figure
             ext = ""
         P.passo("O problema", fig, chave="enunciado",
-                feito=f"Bits chegam por um fio, um por pulso do relógio; a máquina deve avisar (Z = 1) quando aparecer "
+                feito=f"Bits chegam por um fio, um a cada borda do clock; a máquina deve avisar (Z = 1) quando aparecer "
                       f"{R['padrao']}." + ext,
                 porque="Para reconhecer uma sequência, o circuito precisa lembrar o que já chegou: é uma **máquina de "
                        "estados**.",
                 repare=f"{'Com' if R['sobre'] else 'Sem'} **sobreposição**: "
                        + ("uma ocorrência pode aproveitar o final da anterior." if R["sobre"] else
-                          "depois de achar, recomeça do zero."))
+                          "depois de encontrar o padrão, a máquina recomeça do zero."))
     elif tipo == "gerador":
         P.passo("O problema", desenhar_grade([list(R["padrao"])], None, "o padrão a repetir", legenda=False).figure,
-                chave="enunciado", feito=f"A saída Z deve repetir {R['padrao']} sem parar, um bit por pulso.",
-                porque="Sem entrada, a máquina só anda de estado em estado a cada pulso do relógio.",
+                chave="enunciado", feito=f"A saída Z deve repetir {R['padrao']} sem parar, um bit por borda do clock.",
+                porque="Sem entrada, a máquina só anda de estado em estado, um a cada borda do clock.",
                 repare=f"O padrão tem {len(R['padrao'])} bits: a máquina precisa de {len(R['padrao'])} estados.")
     else:
         P.passo("O problema", None, chave="enunciado",
-                corpo_html=tabela_html(["pulso"] + [str(k + 1) for k in range(len(R["entrada"]))],
+                corpo_html=tabela_html(["borda"] + [str(k + 1) for k in range(len(R["entrada"]))],
                                        [["entrada"] + [str(e) for e in R["entrada"]]]),
                 feito=f"A máquina tem {len(M.estados)} estados ({_lista(M.estados)}) e as entradas "
                       f"{_lista(M.nomes_ent)}; a tabela mostra a sequência de entradas a simular.",
@@ -293,14 +352,13 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
         rep = (f"Busca direta: {R['padrao']} termina nos bits {_lista([i + 1 for i in fins]) or '(nenhum)'}; "
                + ("a Mealy avisa enquanto esse bit está no fio, antes da borda que o lê." if not R["moore"] else
                   "a Moore avisa logo depois da borda que lê esse bit, e o aviso dura um período."))
-        feito = (f"A máquina percorreu a entrada; Z = 1 " + ("depois das bordas " if R["moore"] else "nas bordas ")
-                 + f"{_lista(uns) or '(nenhuma)'}.")
+        feito = f"A máquina percorreu a entrada; {_frase_avisos(R, uns)}."
     elif tipo == "gerador":
         z = "".join(str(o["z"]) for o in sim)
         feito, rep = f"A saída foi {z}: o padrão repetido.", "O último estado volta ao primeiro."
         uns = []
     else:
-        feito = "Estados, pulso a pulso: " + " → ".join([str(sim[0]["estado"])] + [str(o["proximo"]) for o in sim]) + "."
+        feito = "Estados, borda a borda: " + " → ".join([str(sim[0]["estado"])] + [str(o["proximo"]) for o in sim]) + "."
         rep, uns = "Em cada quadro, em laranja, o estado atual e a seta tomada.", []
     P.passo("Etapa 6: simular", [tr, ax.figure], chave="simulacao", secao="6",
             feito=feito, porque="Simulamos o **circuito** (as equações) e conferimos com a tabela de estados.",
@@ -342,7 +400,7 @@ def painel_maquinas(d, codigo="", titulo="", origem="", contexto="", secao="", l
                 porque=f"O **LFSR** gera a sequência com só {lf.get('bits', 3)} flip-flops, sem lógica de saída.",
                 repare=f"Período {r.extra['periodo']}: passa por todos os estados, menos o 000.")
     if tipo == "detector":
-        res = f"Z = 1 nas bordas {_lista(uns) or '(nenhuma)'}"
+        res = _frase_avisos(R, uns)
     elif tipo == "gerador":
         res = f"saída {''.join(str(o['z']) for o in sim)}"
     else:
@@ -377,7 +435,7 @@ def _tabela_secao(P):
 
 
 def objetivo_padrao(R):
-    return {"detector": f"projetar o detector de {R.get('padrao')} e conferir em quais pulsos ele avisa.",
+    return {"detector": f"projetar o detector de {R.get('padrao')} e conferir em quais bordas ele avisa (Z = 1).",
             "gerador": f"projetar o gerador de {R.get('padrao')}.",
             "geral": "desenhar o diagrama, codificar os estados, tirar as equações e simular a máquina."}[R["tipo"]]
 
@@ -477,7 +535,7 @@ def resolver_maquinas(exemplos, item, ia=True):
     ex = escolher(exemplos, item)
     if ex.get("meu"):
         como_fazer_o_meu(CAMPOS_MEU, {"o_que": "detector Moore", "padrao": "1011", "sobreposicao": "True",
-                                      "entrada": "0101101101"})
+                                      "entrada": "0101101101"}, nota_exemplo=NOTA_EXEMPLO)
         return {"meu_pendente": True, "exemplos": exemplos}
     P, R = painel_maquinas(ex["dados"], ex.get("codigo", ""), rotulo_sem_codigo(ex), ex.get("origem", ""),
                            ex.get("contexto", ""), secao=ex.get("secao", ""), lista=eh_lista(ex))
@@ -491,13 +549,15 @@ def meu_maquinas(o_que="detector Moore", padrao="", sobreposicao=True, entrada="
                  entrada_e_onda=False, ia=True, exemplos=None):
     if not str(padrao or "").strip():
         como_fazer_o_meu(CAMPOS_MEU, {"o_que": "detector Moore", "padrao": "1011", "sobreposicao": "True",
-                                      "entrada": "0101101101"}, motivo="Escreva o padrão no campo padrao.")
+                                      "entrada": "0101101101"}, motivo="Escreva o padrão no campo padrao.",
+                         nota_exemplo=NOTA_EXEMPLO)
         return None
     q = str(o_que).lower()
     ent = str(entrada or "").strip()
     modo = MODOS.get(str(codificacao or "binária").strip().lower(), "binaria")
     from .sequencial import amostrar_nas_bordas
     if q.startswith("gerador"):
+        padrao = _so_bits(padrao, "padrao", "1100")
         d = {"gerar": padrao}
         como = f"Li: gerador de {padrao}"
     elif q.startswith("máquina") or q.startswith("maquina"):
@@ -518,6 +578,9 @@ def meu_maquinas(o_que="detector Moore", padrao="", sobreposicao=True, entrada="
                 d["sequencia"] = list(toks[0]) if len(toks) == 1 and set(toks[0]) <= {"0", "1"} else toks
         como = f"Li a tabela de estados com {_pl(len(d['estados']), 'um estado', str(len(d['estados'])) + ' estados')}"
     else:
+        padrao = _so_bits(padrao, "padrao", "1011")
+        if ent:
+            ent = _so_bits(ent, "entrada", "0101101101")
         d = {"tipo": "Mealy" if "mealy" in q else "Moore", "detectar": padrao, "sobreposicao": bool(sobreposicao)}
         if ent:
             d["B" if entrada_e_onda else "entrada"] = ent
@@ -525,7 +588,13 @@ def meu_maquinas(o_que="detector Moore", padrao="", sobreposicao=True, entrada="
     d["_modo"] = modo
     como += (", entrada lida nas bordas da forma de onda" if entrada_e_onda and ent and not q.startswith("gerador")
              else "") + f"; codificação {codificacao}."
-    P, R = painel_maquinas(d, "✏️", "Seu problema", "os dados que você digitou", como)
+    try:
+        P, R = painel_maquinas(d, "✏️", "Seu problema", "os dados que você digitou", como)
+    except ErroAluno:
+        raise
+    except ValueError as e:
+        raise ErroAluno(f"Não consegui simular com esses dados: {str(e).rstrip('.')}. Confira os campos padrao e "
+                        f"entrada.") from None
     P.objetivo = objetivo_padrao(R)
     apresentar(P, 1, ia, TEMA, COTIDIANO)
     return {"R": R, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}
@@ -552,7 +621,8 @@ def explorar_maquinas(atual, simular_com="", comecar_em="", codificacao="a do it
             if R["tipo"] == "geral":
                 d["sequencia"] = list(toks[0]) if len(toks) == 1 and set(toks[0]) <= {"0", "1"} else toks
             else:
-                d["entrada"] = "".join(toks)
+                d["entrada"] = _so_bits("".join(toks), "simular_com", "0101101") if R["tipo"] == "detector" \
+                    else "".join(toks)
                 d.pop("B", None)
         if ini_txt and R["tipo"] == "geral":
             d["inicial"] = next((s for s in M.estados if str(s).upper() == ini_txt.upper()), d.get("inicial"))
@@ -586,6 +656,8 @@ def explorar_maquinas(atual, simular_com="", comecar_em="", codificacao="a do it
     if ent_txt:
         if R["tipo"] == "geral":
             ent = [x for x in re.split(r"[\s,;]+", ent_txt) if x]
+        elif R["tipo"] == "detector":
+            ent = _so_bits(ent_txt, "simular_com", "0101101")
         else:
             ent = ent_txt.replace(" ", "")
     else:
@@ -601,7 +673,7 @@ def explorar_maquinas(atual, simular_com="", comecar_em="", codificacao="a do it
                f"começa em {inicial}; entradas {' '.join(map(str, ent)) if ent else '(nenhuma)'}.")
     if R["tipo"] == "detector":
         uns = _avisos(R, sim)
-        res = f"Z = 1 nas bordas {_lista(uns) or '(nenhuma)'}"
+        res = _frase_avisos(R, uns)
     else:
         res = "estados: " + " → ".join([str(sim[0]["estado"])] + [str(o["proximo"]) for o in sim])
     P.passo("A simulação com os seus dados", fig, chave="simulacao", resultado=res,
@@ -626,7 +698,7 @@ def conferir_maquinas(atual, resposta):
     r = str(resposta or "").strip()
     if not r:
         caixa(f"Para o item {qual}, digite uma equação com os nomes da aula (D0 = X), ou as bordas em que o padrão fecha e Z = 1 (4, 7), "
-              f"ou a sequência de estados depois de cada pulso (S1, S2, S0). Depois aperte ▶.", "info", "Como usar:")
+              f"ou a sequência de estados depois de cada borda (S1, S2, S0). Depois aperte ▶.", "info", "Como usar:")
         return None
     sim = R["sim"]
     if "=" in r:
@@ -645,10 +717,10 @@ def conferir_maquinas(atual, resposta):
         resp = sorted(int(t) for t in itens)
         falt, sobra = sorted(set(certo) - set(resp)), sorted(set(resp) - set(certo))
         return veredito(not falt and not sobra,
-                        f"Z = 1 nas bordas {_lista(certo) or '(nenhuma)'}." if not falt and not sobra else
+                        _frase_avisos(R, certo) + "." if not falt and not sobra else
                         (f"Faltaram as bordas {_lista(falt)}. " if falt else "") +
                         (f"Sobraram as bordas {_lista(sobra)}. " if sobra else "") +
-                        f"Certo: {_lista(certo) or '(nenhuma)'}. Conte a borda que lê o último bit do padrão (na Moore, "
+                        f"Certo: {_frase_avisos(R, certo)}. Conte a borda que lê o último bit do padrão (na Moore, "
                         f"Z sobe logo depois dela) e veja se há sobreposição.")
     return conferir_sequencia([t.upper() for t in itens], [str(o["proximo"]).upper() for o in sim],
                               "a sequência de estados")

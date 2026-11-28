@@ -276,7 +276,7 @@ def parse(texto: str) -> Expr:
         elif c == ")":
             raise ErroDeSintaxe(texto, onde(), "Parêntese fechado sem ter sido aberto (ou parêntese vazio).")
         elif c.isdigit():
-            raise ErroDeSintaxe(texto, onde(), "Só 0 e 1 são constantes válidas.")
+            raise ErroDeSintaxe(texto, onde(), f"O número {c} não cabe numa expressão lógica: as constantes são só 0 e 1.")
         else:
             raise ErroDeSintaxe(texto, onde(), f"Símbolo '{c}' inesperado aqui.")
         while olhar() is not None and olhar() in _NEG_POSFIXO:

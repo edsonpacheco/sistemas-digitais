@@ -156,8 +156,8 @@ def _funcoes(P, d, lista):
                                                 destaque_linhas=set(ms), destaque_colunas={len(vs) + 1 + j}),
                 chave=f"porta_ou_{nome}" if j else "porta_ou", secao="11",
                 feito=f"{nome} = " + " + ".join(f"Y{i}" for i in ms) + f": uma porta OU de {len(ms)} entradas.",
-                porque="O decodificador gera qualquer função: basta uma porta OU com as saídas dos mintermos em que ela "
-                       "vale 1.",
+                porque="O decodificador já gera todos os mintermos: uma porta OU junta as saídas dos mintermos em que a "
+                       "função vale 1, e a função está pronta.",
                 repare="As linhas em laranja são os mintermos da função.")
     P.passo("O circuito", None, chave="final", secao="11",
             resultado="; ".join(f"{n_} = " + " + ".join(f"Y{i}" for i in ms) for n_, ms in fun.items()),
@@ -473,7 +473,8 @@ def _somador(P, d, lista):
             porque="É o somador **ripple-carry**: o vai-um vai em fila, como um recado passado de mão em mão.",
             repare="Em laranja, os vai-uns que valem 1.")
     P.passo("O atraso do vai-um", desenhar_ripple(r, "a cadeia de vai-um mais longa"), chave="atraso", secao="9",
-            feito=f"A cadeia mais longa de vai-um teve {r.extra['cadeia_maxima']} estágio(s).",
+            feito=f"A cadeia mais longa de vai-um teve "
+                  f"{_pl(r.extra['cadeia_maxima'], 'um estágio', str(r.extra['cadeia_maxima']) + ' estágios')}.",
             porque="Cada estágio espera o vai-um do anterior: é o **atraso do vai-um**.",
             repare="O pior caso é o vai-um atravessar todos os estágios; o **vai-um antecipado** evita a espera.")
     tot = int(r.resultado, 2) + 2 ** n * r.extra["carry_out"]
@@ -535,6 +536,54 @@ def _qual(d):
     return b
 
 
+def _resumo(q, d):
+    """Os dados do item em uma linha, com os nomes da aula (e não os nomes internos dos campos do registro)."""
+    from .blocos import _lista_bits
+    if q == "decodificador":
+        n = int(d.get("n") or len(str(d.get("entrada", "000"))))
+        t = (f"decodificador {n}→{2 ** n}" + (" com as saídas ativas em 0" if d.get("ativo_baixo") else "")
+             + f"; entrada {str(d.get('entrada', '0' * n)).rjust(n, '0')}")
+        return t + (f"; habilitação EN = {d['enable']}" if "enable" in d else "")
+    if q == "funcoes":
+        n = int(d.get("n") or 3)
+        return (f"decodificador {n}→{2 ** n} e portas OU; "
+                + "; ".join(f"{k} = Σm({', '.join(map(str, v))})" for k, v in d["funcoes"].items()))
+    if q == "display7":
+        if "digito" in d:
+            return (f"display de 7 segmentos de {'anodo' if d.get('anodo_comum') else 'catodo'} comum; dígito "
+                    f"{int(d['digito']):X}")
+        return f"display de 7 segmentos de catodo comum; segmento {d.get('segmento')}; entradas D C B A"
+    if q == "codificador":
+        e = str(d["entradas"])
+        return (f"codificador de prioridade; entradas I{len(e) - 1}...I0 = {e}"
+                + (", ativas em 0" if d.get("ativo_baixo") else ""))
+    if q == "mux":
+        D = _lista_bits(d["dados"])
+        return (f"mux {len(D)}→1; entradas I0 a I{len(D) - 1} = {' '.join(map(str, D))}; seleção {d.get('sel', '0')}; "
+                f"saída {d.get('nome_saida') or 'Y'}")
+    if q == "mux_gerador":
+        vs = str(d.get("variaveis") or "ABCDE"[:int(d.get("n_vars", 3))])
+        xs = d.get("irrelevantes") or []
+        return (f"mux como gerador de função; {d.get('nome_saida') or 'f'}({', '.join(vs)}) = "
+                f"Σm({', '.join(map(str, d.get('mintermos', [])))})"
+                + (f", irrelevantes {', '.join(map(str, xs))}" if xs else "")
+                + f"; método {'direto' if str(d.get('metodo', 'residuo')) == 'direto' else 'do resíduo'}")
+    if q == "demux":
+        s = str(d.get("sel", "0")).rjust(int(d.get("n_sel", len(str(d.get("sel", "0"))))), "0")
+        return f"demux 1→{2 ** len(s)}; dado D = {int(d.get('d', 1))}; seleção {s}"
+    if q == "comparador":
+        return (f"comparador; A = {d['a']} e B = {d['b']}"
+                + (f"; em blocos de {int(d.get('bits_por_bloco', 4))} bits" if d.get("cascata") else ""))
+    if q == "somador":
+        n = int(d.get("n") or max(len(str(d["a"])), len(str(d["b"]))))
+        return f"somador de {n} bits; A = {d['a']} e B = {d['b']}; vai-um de entrada {int(d.get('cin', 0))}"
+    if q == "somador_subtrator":
+        M = int(d.get("M", 1))
+        return (f"somador/subtrator de {int(d.get('bits') or d.get('n') or 4)} bits; A = {d['a']}, B = {d['b']} e "
+                f"M = {M} ({'subtrai' if M else 'soma'})")
+    return ", ".join(f"{k} = {v}" for k, v in d.items() if k != "bloco")
+
+
 def painel_blocos(d, codigo="", titulo="", origem="", contexto="", lista=False):
     q = _qual(d)
     funcs = {"decodificador": _decodificador, "funcoes": _funcoes, "display7": _display, "codificador": _codificador,
@@ -542,8 +591,11 @@ def painel_blocos(d, codigo="", titulo="", origem="", contexto="", lista=False):
              "somador_subtrator": _somsub}
     if q not in funcs:
         raise ErroAluno(f"Não conheço o bloco '{d.get('bloco')}'. Use um de: {', '.join(BLOCOS)}.")
-    resumo = ", ".join(f"{k} = {v}" for k, v in d.items() if k not in ("bloco",))
-    P = Painel(codigo, titulo, origem, contexto, f"bloco: {q.replace('_', ' ')}; {resumo}.")
+    try:
+        resumo = _resumo(q, d)
+    except (KeyError, ValueError, TypeError):      # dado faltando: a função do bloco dirá qual, em português
+        resumo = ", ".join(f"{k} = {v}" for k, v in d.items() if k not in ("bloco",))
+    P = Painel(codigo, titulo, origem, contexto, resumo + ".")
     R = funcs[q](P, d, lista)
     R["tipo"] = q
     return P, R
@@ -614,7 +666,8 @@ def _campos(R):
 def resolver_blocos(exemplos, item, ia=True):
     ex = escolher(exemplos, item)
     if ex.get("meu"):
-        como_fazer_o_meu(CAMPOS_MEU, {"bloco": "mux", "entradas": "01101001", "selecao_ou_B": "110"})
+        como_fazer_o_meu(CAMPOS_MEU, {"bloco": "mux", "entradas": "01101001", "selecao_ou_B": "110"},
+                         nota_exemplo="um mux 8→1, para copiar")
         return {"meu_pendente": True, "exemplos": exemplos}
     P, R = painel_blocos(ex["dados"], ex.get("codigo", ""), rotulo_sem_codigo(ex), ex.get("origem", ""),
                          ex.get("contexto", ""), lista=eh_lista(ex))
@@ -624,12 +677,24 @@ def resolver_blocos(exemplos, item, ia=True):
     return {"R": R, "exemplo": ex, "painel": P, "exemplos": exemplos}
 
 
+def _bin(valor, campo, exemplo):
+    """Os bits de um campo da célula ✏️ (sem espaços); erro em português, com o nome do campo, se não forem 0 e 1."""
+    t = str(valor or "").replace(" ", "")
+    if not t:
+        raise ErroAluno(f"Preencha o campo {campo} (por exemplo {exemplo}).")
+    if set(t) - {"0", "1"}:
+        raise ErroAluno(f"No campo {campo}, use só 0 e 1 (por exemplo {exemplo}); veio '{valor}'.")
+    return t
+
+
 def _dados_meu(bloco, e, s):
     b = str(bloco).strip().lower()
     e, s = str(e or "").strip(), str(s or "").strip()
     if b in ("decodificador", "decodificador_ativo_0"):
         if not e or set(e) - {"0", "1"}:
             raise ErroAluno("Para o decodificador, escreva os bits da entrada (ex.: 101).")
+        if len(e) > 4:
+            raise ErroAluno(f"Aqui o decodificador vai até 4 entradas (16 saídas); vieram {len(e)} bits.")
         d = {"bloco": "decodificador", "n": len(e), "entrada": e, "ativo_baixo": b.endswith("_0")}
         if s:
             if s not in ("0", "1"):
@@ -646,26 +711,66 @@ def _dados_meu(bloco, e, s):
             raise ErroAluno("Para a equação de um segmento, escreva a letra dele, de a a g.")
         return {"bloco": "display7", "display7": True, "segmento": seg, "variaveis": "DCBA"}
     if b == "codificador":
+        e = _bin(e, "entradas", "00101100")
+        if not 2 <= len(e) <= 16:
+            raise ErroAluno(f"O codificador daqui tem de 2 a 16 entradas (I7...I0 são 8 bits); vieram {len(e)}.")
         return {"bloco": b, "entradas": e}
     if b == "mux":
-        return {"bloco": b, "dados": e.replace(" ", ""), "sel": s}
+        e = _bin(e, "entradas", "01101001")
+        if len(e) not in (2, 4, 8, 16):
+            raise ErroAluno(f"Um mux tem 2, 4, 8 ou 16 entradas de dados (I0 primeiro); vieram {len(e)}.")
+        k = len(e).bit_length() - 1
+        if not s:
+            raise ErroAluno(f"Para o mux, escreva a seleção no campo selecao_ou_B: com {len(e)} entradas de dados são "
+                            f"{_pl(k, 'um bit', f'{k} bits')} (por exemplo {'10'[:k] if k <= 2 else '110'.ljust(k, '0')}).")
+        s = _bin(s, "selecao_ou_B", "110")
+        if len(s) > k:
+            raise ErroAluno(f"Com {len(e)} entradas de dados a seleção tem {_pl(k, 'um bit', f'{k} bits')}; veio '{s}'.")
+        return {"bloco": b, "dados": e, "sel": s.rjust(k, "0")}
     if b == "mux_gerador":
         n = int(s) if s.isdigit() else 3
-        return {"bloco": b, "variaveis": "ABCDE"[:n], "metodo": "residuo",
-                "mintermos": [int(x) for x in e.replace(";", ",").split(",") if x.strip()]}
+        if not 2 <= n <= 5:
+            raise ErroAluno("O mux como gerador de função aceita de 2 a 5 variáveis (campo selecao_ou_B).")
+        try:
+            ms = sorted({int(x) for x in re.split(r"[;,\s]+", e) if x.strip()})
+        except ValueError:
+            raise ErroAluno("No mux_gerador, escreva em entradas os mintermos, separados por vírgula (por exemplo "
+                            "3, 5, 6, 7).") from None
+        if not ms or ms[-1] >= 2 ** n or ms[0] < 0:
+            raise ErroAluno(f"Com {n} variáveis os mintermos vão de 0 a {2 ** n - 1}; confira o campo entradas.")
+        return {"bloco": b, "variaveis": "ABCDE"[:n], "metodo": "residuo", "mintermos": ms}
     if b == "demux":
-        return {"bloco": b, "d": int(e or 1), "sel": s}
-    if b == "comparador":
-        return {"bloco": b, "a": e, "b": s}
+        if e not in ("0", "1"):
+            raise ErroAluno("No demux, o campo entradas é o dado: 0 ou 1.")
+        if not s:
+            raise ErroAluno("Para o demux, escreva a seleção no campo selecao_ou_B (por exemplo 10: são 4 saídas).")
+        s = _bin(s, "selecao_ou_B", "10")
+        if len(s) > 4:
+            raise ErroAluno(f"Aqui o demux vai até 4 bits de seleção (16 saídas); vieram {len(s)}.")
+        return {"bloco": b, "d": int(e), "sel": s}
+    if b in ("comparador", "somador"):
+        a_, b_ = _bin(e, "entradas", "1011"), _bin(s, "selecao_ou_B", "1001")
+        if max(len(a_), len(b_)) > 16:
+            raise ErroAluno("Aqui A e B têm até 16 bits.")
+        return {"bloco": b, "a": a_, "b": b_, "cin": 0} if b == "somador" else {"bloco": b, "a": a_, "b": b_}
     if b == "somador_subtrator":
-        partes = [x.strip() for x in s.split(",")]
+        como = ("No somador_subtrator: entradas = A; selecao_ou_B = B, M e, se quiser, os bits, separados por vírgula "
+                "(por exemplo 0101 e 0011, 1; ou 7 e -3, 1, 8). A e B em binário ou em decimal com sinal; M = 0 soma, "
+                "M = 1 subtrai.")
+        partes = [x.strip() for x in s.split(",") if x.strip()]
+        if not partes:
+            raise ErroAluno(como)
         eh_bin = lambda x: len(x) > 1 and set(x) <= {"0", "1"}
-        va = e if eh_bin(e) else int(e)
-        vb = partes[0] if eh_bin(partes[0]) else int(partes[0])
-        bits = int(partes[2]) if len(partes) > 2 else (max(len(e), len(partes[0])) if eh_bin(e) else 4)
-        return {"bloco": b, "a": va, "b": vb, "M": int(partes[1]) if len(partes) > 1 else 1, "bits": bits}
-    if b == "somador":
-        return {"bloco": b, "a": e, "b": s, "cin": 0}
+        try:
+            va = e if eh_bin(e) else int(e)
+            vb = partes[0] if eh_bin(partes[0]) else int(partes[0])
+            M = int(partes[1]) if len(partes) > 1 else 1
+            bits = int(partes[2]) if len(partes) > 2 else (max(len(e), len(partes[0])) if eh_bin(e) else 4)
+        except ValueError:
+            raise ErroAluno(como) from None
+        if M not in (0, 1) or not 2 <= bits <= 16:
+            raise ErroAluno(como + " Os bits vão de 2 a 16.")
+        return {"bloco": b, "a": va, "b": vb, "M": M, "bits": bits}
     raise ErroAluno(f"Não conheço o bloco '{bloco}'. Use um de: {', '.join(BLOCOS)}.")
 
 
@@ -715,14 +820,23 @@ def _ler_funcoes(e, s):
 def meu_blocos(bloco="mux", entradas="", selecao_ou_B="", ia=True, exemplos=None):
     if not str(entradas or "").strip():
         como_fazer_o_meu(CAMPOS_MEU, {"bloco": "mux", "entradas": "01101001", "selecao_ou_B": "110"},
-                         motivo="Preencha pelo menos o campo entradas.")
+                         motivo="Preencha pelo menos o campo entradas.", nota_exemplo="um mux 8→1, para copiar")
         return None
     try:
         d = _dados_meu(bloco, entradas, selecao_ou_B)
+    except ErroAluno:
+        raise
     except (ValueError, KeyError) as e:
-        raise ErroAluno(f"Não consegui ler os campos para o bloco {bloco}: {e}.") from None
-    P, R = painel_blocos(d, "✏️", "Seu problema", "os dados que você digitou",
-                         "Li: " + ", ".join(f"{k} = {v}" for k, v in d.items()) + ".")
+        raise ErroAluno(f"Não consegui ler os campos para o bloco {bloco}: {str(e).strip(chr(39)).rstrip('.')}. "
+                        f"Confira os campos entradas e selecao_ou_B.") from None
+    try:
+        P, R = painel_blocos(d, "✏️", "Seu problema", "os dados que você digitou",
+                             "Li os seus campos como: " + _resumo(_qual(d), d) + ".")
+    except ErroAluno:
+        raise
+    except (ValueError, KeyError) as e:
+        raise ErroAluno(f"Não deu para montar o bloco {bloco} com esses dados: {str(e).strip(chr(39)).rstrip('.')}. "
+                        f"Confira os campos entradas e selecao_ou_B.") from None
     P.objetivo = objetivo_padrao(R)
     apresentar(P, 1, ia, TEMA, COTIDIANO)
     return {"R": R, "exemplo": {"id": "meu", "codigo": "", "rotulo": "Seu problema"}, "painel": P}
@@ -738,7 +852,9 @@ def conferir_blocos(atual, resposta):
     R = atual["R"]
     t = R["tipo"]
     qual = atual.get("exemplo", {}).get("codigo") or "o seu problema"
-    formato = {"decodificador": "a saída ativa (Y5), «nenhuma» (com EN = 0) ou as saídas Y0 a Y7 em bits (11111011)", "codificador": "o código (101)", "mux": "o valor de Y (0 ou 1)",
+    formato = {"decodificador": "a saída ativa (Y5), «nenhuma» (com EN = 0) ou as saídas Y0 a Y7 em bits (11111011)",
+               "codificador": "o código (101)",
+               "mux": f"o valor da saída {R.get('dados', {}).get('nome_saida') or 'Y'} (0 ou 1)",
                "mux_gerador": "as entradas I0, I1, ... separadas por vírgula (C, C', 0, 1)",
                "demux": "a saída que recebe o dado (Y2)", "comparador": "A>B, A=B ou A<B",
                "somador": "o vai-um final seguido da soma (10010)", "somador_subtrator": "os bits do resultado",
@@ -760,8 +876,12 @@ def conferir_blocos(atual, resposta):
         ok = r.replace(" ", "").upper() == g.replace(" ", "").upper()
         return veredito(ok, f"A resposta é {g}." + ("" if ok else " Volte ao passo em que a resposta aparece em laranja."))
     if t == "mux_gerador":
-        rr = [x.strip().replace("’", "'") for x in r.split(",")]
-        gg = [x.strip() for x in g.split(",")]
+        norm = lambda x: x.strip().replace("’", "'").replace(" ", "").upper()   # c' e C ' valem C'
+        rr = [norm(x) for x in r.split(",")]
+        gg = [norm(x) for x in g.split(",")]
+        if len(rr) != len(gg):
+            return veredito(False, f"Este mux tem {len(gg)} entradas de dados (I0 a I{len(gg) - 1}); você escreveu "
+                                   f"{len(rr)}. Escreva uma por entrada, separadas por vírgula, começando por I0.")
         dif = [i for i in range(len(gg)) if i >= len(rr) or rr[i] != gg[i]]
         return veredito(not dif and len(rr) == len(gg),
                         "As entradas conferem." if not dif else f"Difere em {', '.join(f'I{i}' for i in dif)}. Certo: {g}.")
